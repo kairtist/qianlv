@@ -40,6 +40,17 @@ class PlayerEngine extends ChangeNotifier {
   /// 不碰播放器，等用户真的按播放再加载。
   bool _sourceLoaded = false;
 
+  /// 上一次真正装进播放器、能出声的那首。
+  ///
+  /// 切歌时界面立刻就换成新歌的卡片了，但音源要等缓存下完才换。这段时间
+  /// 播放器里还是这一首；万一新歌缓存失败，就用它把界面和声音一起还原，
+  /// 免得出现「显示的是 A，响的是 B，B 还没声」。
+  Track? _lastGood;
+
+  /// 每次加载自增。连续点「下一首」时，只有最后一次的结果算数，
+  /// 否则先发起的那个请求后返回，会把界面拽回中间某一首。
+  int _loadToken = 0;
+
   /// 待恢复的播放位置
   Duration? _resumeAt;
 
@@ -94,6 +105,31 @@ class PlayerEngine extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 切歌前把旧那首淡出两百毫秒，比直接掐断舒服，也避免两首声音打架。
+  Future<void> _fadeOutQuick() async {
+    final base = player.volume;
+    for (var i = 4; i >= 0; i--) {
+      await player.setVolume(base * i / 4);
+      await Future<void>.delayed(const Duration(milliseconds: 45));
+    }
+    await player.setVolume(base);
+  }
+
+  /// 新歌没准备好，退回上一首。
+  ///
+  /// 此时播放器里持有的还是上一首的音源（根本没换过），所以只要把界面
+  /// 指回去、重新放起来就行，不用重新加载。
+  Future<void> _rollbackToLastGood() async {
+    final prev = _lastGood;
+    if (prev == null || !_sourceLoaded) return;
+    current = prev;
+    final at = queue.indexWhere((t) => t.id == prev.id);
+    if (at >= 0) index = at;
+    await player.setVolume(1.0);
+    unawaited(player.play().catchError((Object _) {}));
+    notifyListeners();
+  }
+
   Future<void> _fadeOutAndPause() async {
     final base = player.volume;
     for (var i = 10; i >= 0; i--) {
@@ -120,6 +156,13 @@ class PlayerEngine extends ChangeNotifier {
         notifyListeners();
       },
     );
+  }
+
+  /// 切歌时这一首的缓存进度（0~1）。不在缓存中就是 0。
+  double get cacheProgress {
+    final t = current;
+    if (t == null || !loading) return 0;
+    return downloads.progressOf(t.id);
   }
 
   bool get isPlaying => player.playing;
@@ -173,6 +216,15 @@ class PlayerEngine extends ChangeNotifier {
   }) async {
     loading = true;
     error = null;
+
+    // 界面早就换成新歌了，声音不能还挂在上一首上，否则就是「看得见听不见」。
+    // 换音质时是同一首歌重载，不能停，否则音乐会有个多余的空档。
+    final token = ++_loadToken;
+    final sameTrack = _sourceLoaded && _lastGood?.id == track.id;
+    if (!sameTrack && _sourceLoaded && player.playing) {
+      await _fadeOutQuick();
+      await player.pause();
+    }
     notifyListeners();
 
     // 本地没有就当场缓存，缓存完再播。播放过程完全离线。
@@ -180,10 +232,12 @@ class PlayerEngine extends ChangeNotifier {
       final waiting = downloads.waitFor(track.id);
       await downloads.enqueue(track);
       await waiting;
+      if (token != _loadToken) return;
       final latest = downloads.library.byId(track.id);
       if (latest == null || !latest.isCached) {
         loading = false;
-        error = '缓存失败，检查网络后重试';
+        error = '缓存失败，先回到上一首';
+        await _rollbackToLastGood();
         notifyListeners();
         return;
       }
@@ -196,16 +250,20 @@ class PlayerEngine extends ChangeNotifier {
     final file = downloads.fileOf(track);
     if (!file.existsSync()) {
       loading = false;
-      error = '本地文件不见了，重新下载一次';
+      error = '本地文件不见了，先回到上一首';
+      await _rollbackToLastGood();
       notifyListeners();
       return;
     }
+
+    if (token != _loadToken) return;
 
     try {
       await player.setAudioSource(
         AudioSource.file(file.path, tag: track.toMediaItem()),
       );
       _sourceLoaded = true;
+      _lastGood = current ?? track;
       await player.setSpeed(_speed);
       if (startAt != null && startAt > Duration.zero) {
         await player.seek(startAt);
@@ -231,6 +289,7 @@ class PlayerEngine extends ChangeNotifier {
     } catch (e) {
       loading = false;
       error = '播放失败：$e';
+      await _rollbackToLastGood();
       notifyListeners();
     }
   }
@@ -275,6 +334,9 @@ class PlayerEngine extends ChangeNotifier {
 
   Future<void> toggle() async {
     if (current == null) return;
+    // 正在给新歌做准备，这时候点播放只会把还没换掉的上一首放出来，
+    // 界面显示的是新歌，声音是旧的——正是要避免的那种错位。
+    if (loading) return;
     // 启动时恢复的那首还没进播放器，第一次按播放才去加载
     if (!_sourceLoaded) {
       await _load(current!, startAt: _resumeAt);
@@ -294,6 +356,7 @@ class PlayerEngine extends ChangeNotifier {
   /// 通知栏 / 锁屏 / 控制中心按下播放
   Future<void> resume() async {
     if (current == null) return;
+    if (loading) return;
     if (!_sourceLoaded) {
       await _load(current!, startAt: _resumeAt);
       return;

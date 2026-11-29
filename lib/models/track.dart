@@ -76,37 +76,25 @@ class Track {
 
   bool get isMultiPart => partIndex > 0;
 
-  /// 列表、播放页、通知栏显示的名字。
-  ///
-  /// 优先级：用户改过的名字 → 分 P 名（有信息量时）→ 视频标题（带 P 号）。
-  /// 分 P 名经常是「P1」「第3集」「未命名」这类没信息量的东西，这时候
-  /// 用它当标题只会让人分不清是哪首，所以退回视频标题。
+  /// 列表、播放页、通知栏显示的名字：就是视频名，每 P 都是独立的歌，
+  /// 不在界面上标 P 号。用户改过名字的话优先用改过的。
   String get displayTitle {
     final custom = customTitle?.trim();
     if (custom != null && custom.isNotEmpty) return custom;
-    if (!isMultiPart) return title;
-
-    final part = partTitle.trim();
-    if (_meaningful(part)) return part;
-    return '$title（P$partIndex）';
+    return title;
   }
 
-  /// 列表第二行：多 P 时把视频名带上，否则只显示 UP 主
+  /// 列表第二行：多 P 时告诉人这是哪一集，单 P 只显示 UP 主。
+  /// 分 P 名经常是「P1」「第3集」这类没信息量的东西，那种就不写。
   String get displaySubtitle {
     if (!isMultiPart) return author;
-    if (displayTitle == title || displayTitle.startsWith('$title（')) {
-      return author;
-    }
-    return '$title · $author';
+    final part = partTitle.trim();
+    if (_meaningful(part)) return '$part · $author';
+    return author;
   }
 
-  /// 通知栏 / 锁屏用的标题，多 P 时补一个 P 号
-  String get mediaTitle {
-    if (!isMultiPart) return displayTitle;
-    final mark = '(P$partIndex)';
-    if (displayTitle.contains(mark)) return displayTitle;
-    return '$displayTitle $mark';
-  }
+  /// 通知栏 / 锁屏用的标题，和列表保持一致
+  String get mediaTitle => displayTitle;
 
   /// 导出成文件时的名字（不含扩展名）
   String get exportName {

@@ -6,12 +6,16 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.ContentValues
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
 import android.provider.DocumentsContract
+import android.provider.MediaStore
 import android.provider.Settings
+import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.core.content.FileProvider
 import com.ryanheise.audioservice.AudioServiceActivity
@@ -34,6 +38,11 @@ class MainActivity : AudioServiceActivity() {
     private val systemChannelName = "cn.yokawa.biyin/system"
     private val requestNotify = 41301
     private var notifyResult: MethodChannel.Result? = null
+
+    private val requestStorage = 41401
+    private var qrBytes: ByteArray? = null
+    private var qrName: String? = null
+    private var qrResult: MethodChannel.Result? = null
 
     companion object {
         /// 渠道 ID 必须和 Dart 侧 JustAudioBackground.init 里传的一致。
@@ -153,6 +162,18 @@ class MainActivity : AudioServiceActivity() {
                             }
                         }
                     }
+                    // 扫码登录页的「存二维码并打开 B 站」：
+                    // 二维码先落进相册，再拉起客户端，让用户在扫一扫里从相册挑。
+                    "saveQr" -> {
+                        val bytes = call.argument<ByteArray>("bytes")
+                        val name = call.argument<String>("name") ?: "qianlv_qr.png"
+                        if (bytes == null || bytes.isEmpty()) {
+                            result.error("bad_args", "图片是空的", null)
+                        } else {
+                            saveQr(bytes, name, result)
+                        }
+                    }
+                    "openBili" -> result.success(openBili())
                     else -> result.notImplemented()
                 }
             }
@@ -202,6 +223,105 @@ class MainActivity : AudioServiceActivity() {
         }
     }
 
+    /**
+     * 把二维码写进系统相册。
+     *
+     * Android 10 起往 MediaStore 塞自己的图不需要任何权限；
+     * 9 以下还得先要一个写外部存储，所以顺手处理一下。
+     */
+    private fun saveQr(bytes: ByteArray, name: String, result: MethodChannel.Result) {
+        val needPermission = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q &&
+            checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) !=
+            PackageManager.PERMISSION_GRANTED
+        if (needPermission) {
+            if (qrResult != null) {
+                result.error("busy", "上一次保存还没结束", null)
+                return
+            }
+            qrBytes = bytes
+            qrName = name
+            qrResult = result
+            requestPermissions(
+                arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE),
+                requestStorage,
+            )
+            return
+        }
+        try {
+            result.success(writeQr(bytes, name))
+        } catch (e: Exception) {
+            result.error("save_failed", e.message ?: "存进相册失败", null)
+        }
+    }
+
+    private fun writeQr(bytes: ByteArray, name: String): String {
+        val values = ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, name)
+            put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                // 单独开个文件夹，登录码攒多了好一次性清掉
+                put(
+                    MediaStore.Images.Media.RELATIVE_PATH,
+                    Environment.DIRECTORY_PICTURES + "/千律",
+                )
+                put(MediaStore.Images.Media.IS_PENDING, 1)
+            }
+        }
+        val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+            ?: throw IllegalStateException("相册里建不了文件")
+        try {
+            contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+                ?: throw IllegalStateException("写不进相册")
+        } catch (e: Exception) {
+            try {
+                contentResolver.delete(uri, null, null)
+            } catch (_: Exception) {
+            }
+            throw e
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            // 到这一步才对别的 app 可见，免得别人扫到半张图
+            values.clear()
+            values.put(MediaStore.Images.Media.IS_PENDING, 0)
+            contentResolver.update(uri, values, null, null)
+        }
+        return uri.toString()
+    }
+
+    /** 拉起 B 站客户端。先用包名查一遍，再拿 scheme 兜底。 */
+    private fun openBili(): Boolean {
+        val tip = "在 B 站里点「扫一扫」→ 右上角相册 → 选刚存的那张图"
+        for (pkg in listOf("tv.danmaku.bili", "tv.danmaku.bilibilihd")) {
+            val launch = packageManager.getLaunchIntentForPackage(pkg) ?: continue
+            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            // 先弹再跳：跳过去之后本应用就退到后台了，那会儿的 Toast 会被系统吞掉
+            toast(tip)
+            try {
+                startActivity(launch)
+                return true
+            } catch (_: Exception) {
+            }
+        }
+        return try {
+            toast(tip)
+            startActivity(
+                Intent(Intent.ACTION_VIEW, Uri.parse("bilibili://")).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                },
+            )
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun toast(text: String) {
+        try {
+            Toast.makeText(this, text, Toast.LENGTH_LONG).show()
+        } catch (_: Exception) {
+        }
+    }
+
     private fun notificationStatus(): String {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return "notRequired"
         val granted = checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
@@ -233,6 +353,31 @@ class MainActivity : AudioServiceActivity() {
             result?.success(
                 grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED,
             )
+            return
+        }
+        if (requestCode == requestStorage) {
+            val result = qrResult
+            val bytes = qrBytes
+            val name = qrName
+            qrResult = null
+            qrBytes = null
+            qrName = null
+            if (result == null) return
+            val granted = grantResults.isNotEmpty() &&
+                grantResults[0] == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                result.error("no_permission", "没给存储权限，图片存不进相册", null)
+                return
+            }
+            if (bytes == null) {
+                result.error("bad_args", "图片弄丢了，再点一次试试", null)
+                return
+            }
+            try {
+                result.success(writeQr(bytes, name ?: "qianlv_qr.png"))
+            } catch (e: Exception) {
+                result.error("save_failed", e.message ?: "存进相册失败", null)
+            }
             return
         }
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)

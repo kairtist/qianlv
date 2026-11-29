@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:qr_flutter/qr_flutter.dart';
@@ -7,6 +8,7 @@ import '../api/bili_api.dart';
 import '../app.dart';
 import '../models/bili_extras.dart';
 import '../theme.dart';
+import '../utils/bili_app.dart';
 
 /// 扫码登录。登录后 Cookie 会注入到所有请求里，
 /// 解锁更高音质，也让接口不容易被风控拦。
@@ -17,24 +19,45 @@ class LoginPage extends StatefulWidget {
   State<LoginPage> createState() => _LoginPageState();
 }
 
-class _LoginPageState extends State<LoginPage> {
+class _LoginPageState extends State<LoginPage> with WidgetsBindingObserver {
   QrCodeInfo? _qr;
   Timer? _timer;
   String _hint = '正在获取二维码…';
   bool _loading = true;
   bool _expired = false;
   bool _done = false;
+  bool _saving = false;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _load();
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
     super.dispose();
+  }
+
+  /// 从 B 站切回来的时候，用户可能刚在里面确认完，
+  /// 这时候别干等 2 秒的定时器，立刻问一次；二维码要是过期了就直接换新的。
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed || _done) return;
+    if (_qr == null || _expired) {
+      _load();
+      return;
+    }
+    _poll();
+    _startPolling();
+  }
+
+  void _startPolling() {
+    _timer?.cancel();
+    _timer = Timer.periodic(const Duration(seconds: 2), (_) => _poll());
   }
 
   Future<void> _load() async {
@@ -53,7 +76,7 @@ class _LoginPageState extends State<LoginPage> {
         _loading = false;
         _hint = '用 B 站手机客户端扫码';
       });
-      _timer = Timer.periodic(const Duration(seconds: 2), (_) => _poll());
+      _startPolling();
     } on BiliException catch (e) {
       if (!mounted) return;
       setState(() {
@@ -120,6 +143,64 @@ class _LoginPageState extends State<LoginPage> {
     } catch (_) {
       // 轮询失败不打断，下一轮继续
     }
+  }
+
+  /// 把当前这张码存进相册，再把 B 站拽起来。
+  ///
+  /// 走这条路是因为手机扫自己屏幕太别扭：存好图之后在 B 站里
+  /// 「扫一扫 → 相册」点一下就行，顺手还能把图发给朋友帮忙扫。
+  Future<void> _saveAndOpen() async {
+    final info = _qr;
+    if (info == null || _saving || _loading) return;
+    setState(() => _saving = true);
+
+    try {
+      // 自己画一张干净的白底黑码，而不是截屏。截屏会带上圆角、透明度、
+      // 深色模式下的底色，扫码器容易认不出来。
+      final painter = QrPainter(
+        data: info.url,
+        version: QrVersions.auto,
+        errorCorrectionLevel: QrErrorCorrectLevel.M,
+        gapless: true,
+        // 这两个参数在 4.1 里标了废弃，官方建议改用 eyeStyle / dataModuleStyle，
+        // 但那样出来的图是透明底——部分扫码器会把透明当黑底、整张反色，
+        // 扫出来就是废码。所以宁可留着这两个。
+        // ignore: deprecated_member_use
+        color: const Color(0xFF000000),
+        // ignore: deprecated_member_use
+        emptyColor: const Color(0xFFFFFFFF),
+      );
+      final image = await painter.toImage(720);
+      final data = await image.toByteData(format: ui.ImageByteFormat.png);
+      image.dispose();
+      if (data == null) throw StateError('二维码画不出来');
+
+      final name = '千律登录码_${DateTime.now().millisecondsSinceEpoch}.png';
+      final err = await saveQrToGallery(data.buffer.asUint8List(), name);
+      if (!mounted) return;
+      if (err != null) {
+        setState(() => _saving = false);
+        _say(err);
+        return;
+      }
+
+      final opened = await openBiliApp();
+      if (!mounted) return;
+      setState(() => _saving = false);
+      if (!opened) {
+        _say('图存进相册了，但没找到 B 站客户端，发给朋友扫也行');
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      _say('保存失败，换台设备扫码也可以');
+    }
+  }
+
+  void _say(String text) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(text), duration: const Duration(seconds: 4)),
+    );
   }
 
   /// 退出登录，清掉 Cookie
@@ -311,6 +392,43 @@ class _LoginPageState extends State<LoginPage> {
             ),
           ),
         ),
+        const SizedBox(height: 16),
+        Center(
+          child: FilledButton.icon(
+            onPressed: (_qr == null || _loading || _expired || _saving)
+                ? null
+                : _saveAndOpen,
+            style: FilledButton.styleFrom(
+              backgroundColor: AppColors.accent,
+              foregroundColor: Colors.white,
+              disabledBackgroundColor: AppColors.surfaceHigh,
+              disabledForegroundColor: AppColors.textSecondary,
+              padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(999),
+              ),
+            ),
+            icon: _saving
+                ? const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
+                  )
+                : const Icon(Icons.download_rounded, size: 18),
+            label: Text(_saving ? '正在存…' : '存二维码并打开 B 站'),
+          ),
+        ),
+        const SizedBox(height: 10),
+        Center(
+          child: Text(
+            '存进相册以后，在 B 站里点「扫一扫 → 相册」选这张',
+            style: AppText.caption.copyWith(color: AppColors.textSecondary),
+            textAlign: TextAlign.center,
+          ),
+        ),
         if (_expired) ...<Widget>[
           const SizedBox(height: 12),
           Center(
@@ -340,8 +458,9 @@ class _LoginPageState extends State<LoginPage> {
               Text('怎么扫', style: AppText.trackTitle),
               const SizedBox(height: 8),
               Text(
-                '打开 B 站手机客户端 → 我的 → 右上角扫一扫 → 扫描上方二维码 → '
-                '在手机上点确认。登录成功后这一页会自动关闭。',
+                '打开 B 站手机客户端 → 我的 → 右上角扫一扫 → 对准上方二维码，'
+                '或者点扫一扫界面右上角的相册、选刚存的那张图 → 手机上点确认。'
+                '登录成功后这一页会自己关掉，不用手动切回来。',
                 style: AppText.caption.copyWith(height: 1.8),
               ),
             ],

@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/banner.png" alt="千律 — Bilibili 本地音乐播放器" width="100%">
+  <img src="https://cdn.jsdelivr.net/gh/kairtist/qianlv@master/docs/banner.png" alt="千律 — Bilibili 本地音乐播放器" width="100%">
 </p>
 
 <p align="center">

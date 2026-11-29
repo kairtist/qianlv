@@ -19,7 +19,11 @@ class MiniPlayer extends StatelessWidget {
   Widget build(BuildContext context) {
     final scope = AppScope.of(context);
     return ListenableBuilder(
-      listenable: scope.player,
+      // 缓存进度存在 downloads 里，所以要一起听
+      listenable: Listenable.merge(<Listenable>[
+        scope.player,
+        scope.downloads,
+      ]),
       builder: (context, _) {
         final track = scope.player.current;
         return AnimatedSwitcher(
@@ -128,7 +132,7 @@ class MiniPlayer extends StatelessWidget {
                                         const SizedBox(height: 2),
                                         Text(
                                           scope.player.loading
-                                              ? '正在缓存…'
+                                              ? '正在缓存 ${(scope.player.cacheProgress * 100).round()}%'
                                               : track.author,
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,

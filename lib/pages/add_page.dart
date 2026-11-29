@@ -334,9 +334,25 @@ class _AddPageState extends State<AddPage> {
                 color: selected ? AppColors.accent : AppColors.textSecondary,
               ),
               const SizedBox(width: 10),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                decoration: BoxDecoration(
+                  color: AppColors.accent.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(5),
+                ),
+                child: Text(
+                  'P${part.index}',
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.accent,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 9),
               Expanded(
                 child: Text(
-                  part.title.isEmpty ? '未命名分P' : part.title,
+                  part.title.isEmpty ? '第 ${part.index} P' : part.title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -381,9 +397,16 @@ class _AddPageState extends State<AddPage> {
       if (!mounted) return;
       setState(() {
         _detail = detail;
-        _selectedCids
-          ..clear()
-          ..addAll(detail.parts.map((p) => p.cid));
+        // 链接带 ?p= 就只选那一 P；分 P 不多时默认全选；太多时先不选，
+        // 让用户自己拿主意，避免手一滑把几百集全下进去。
+        final preferred = detail.preferredCid;
+        if (preferred != null) {
+          _selectedCids..clear()..add(preferred);
+        } else if (detail.parts.length <= 20) {
+          _selectedCids..clear()..addAll(detail.parts.map((p) => p.cid));
+        } else {
+          _selectedCids.clear();
+        }
       });
     } catch (e) {
       if (!mounted) return;

@@ -1,0 +1,248 @@
+import 'package:hive_flutter/hive_flutter.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../models/audio_quality.dart';
+
+/// 一个主题色预设
+class AccentOption {
+  final String name;
+  final Color color;
+  final Color alt;
+
+  const AccentOption(this.name, this.color, this.alt);
+}
+
+/// 全部设置项。
+///
+/// 只放「真正会生效」的项，不做摆设开关。
+class AppSettings extends ChangeNotifier {
+  static const String _boxName = 'settings';
+
+  static const List<AccentOption> accents = <AccentOption>[
+    AccentOption('B站粉', Color(0xFFFB7299), Color(0xFF8B7BFF)),
+    AccentOption('靛紫', Color(0xFF8B7BFF), Color(0xFF5B8DEF)),
+    AccentOption('湖蓝', Color(0xFF4FC3F7), Color(0xFF5B8DEF)),
+    AccentOption('薄荷', Color(0xFF4DD0A6), Color(0xFF4FC3F7)),
+    AccentOption('暖橙', Color(0xFFFFB74D), Color(0xFFFF8A65)),
+    AccentOption('朱红', Color(0xFFFF6B6B), Color(0xFFFB7299)),
+  ];
+
+  late final Box<dynamic> _box;
+
+  Future<void> init() async {
+    _box = await Hive.openBox<dynamic>(_boxName);
+  }
+
+  // ---------- 外观 ----------
+
+  int get accentIndex =>
+      (_box.get('accentIndex') as int?)?.clamp(0, accents.length - 1) ?? 0;
+
+  AccentOption get accent => accents[accentIndex];
+
+  Future<void> setAccentIndex(int value) async {
+    await _box.put('accentIndex', value.clamp(0, accents.length - 1));
+    notifyListeners();
+  }
+
+  /// 明暗模式：0 跟随系统 1 深色 2 浅色
+  int get themeMode => (_box.get('themeMode') as int?)?.clamp(0, 2) ?? 0;
+
+  Future<void> setThemeMode(int value) async {
+    await _box.put('themeMode', value.clamp(0, 2));
+    notifyListeners();
+  }
+
+  /// OLED 纯黑：深色模式下背景用 #000000，省电且更通透
+  bool get oledBlack => _box.get('oledBlack') as bool? ?? false;
+
+  Future<void> setOledBlack(bool value) async {
+    await _box.put('oledBlack', value);
+    notifyListeners();
+  }
+
+  /// 系统当前是否浅色（跟随系统时用）
+  Brightness get platformBrightness =>
+      WidgetsBinding.instance.platformDispatcher.platformBrightness;
+
+  /// 实际生效的亮度
+  Brightness get effectiveBrightness => switch (themeMode) {
+    1 => Brightness.dark,
+    2 => Brightness.light,
+    _ => platformBrightness,
+  };
+
+  /// 紧凑列表：行高更小，一屏能放更多
+  bool get compactList => _box.get('compactList') as bool? ?? false;
+
+  Future<void> setCompactList(bool value) async {
+    await _box.put('compactList', value);
+    notifyListeners();
+  }
+
+  // ---------- 下载 ----------
+
+  int get concurrency => (_box.get('concurrency') as int?)?.clamp(1, 3) ?? 2;
+
+  Future<void> setConcurrency(int value) async {
+    await _box.put('concurrency', value.clamp(1, 3));
+    notifyListeners();
+  }
+
+  /// 加入音频库后立刻开始缓存
+  bool get autoCache => _box.get('autoCache') as bool? ?? true;
+
+  Future<void> setAutoCache(bool value) async {
+    await _box.put('autoCache', value);
+    notifyListeners();
+  }
+
+  /// 缓存上限，单位 MB。0 表示不限制。
+  int get cacheLimitMb => (_box.get('cacheLimitMb') as int?) ?? 0;
+
+  Future<void> setCacheLimitMb(int value) async {
+    await _box.put('cacheLimitMb', value < 0 ? 0 : value);
+    notifyListeners();
+  }
+
+  /// 超限时自动删除最旧的缓存，返回删掉的字节数
+  int get cacheLimitBytes => cacheLimitMb * 1024 * 1024;
+
+  /// 默认音质：AudioQuality 的枚举下标。
+  /// 只影响「之后新缓存」的歌，不会回头把已有的全部重下一遍。
+  AudioQuality get audioQuality => AudioQuality.fromIndex(
+    _box.get('audioQuality') as int?,
+  );
+
+  Future<void> setAudioQuality(AudioQuality value) async {
+    await _box.put('audioQuality', value.index);
+    notifyListeners();
+  }
+
+  // ---------- 播放 ----------
+
+  /// 0 顺序播放 1 单曲循环 2 随机
+  int get defaultRepeat =>
+      (_box.get('defaultRepeat') as int?)?.clamp(0, 2) ?? 0;
+
+  Future<void> setDefaultRepeat(int value) async {
+    await _box.put('defaultRepeat', value.clamp(0, 2));
+    notifyListeners();
+  }
+
+  /// 耳机拔出时暂停
+  bool get pauseOnUnplug => _box.get('pauseOnUnplug') as bool? ?? true;
+
+  Future<void> setPauseOnUnplug(bool value) async {
+    await _box.put('pauseOnUnplug', value);
+    notifyListeners();
+  }
+
+  /// 详情页封面模糊背景。OLED 纯黑时会被强制关掉（见播放页）。
+  bool get detailBlur => _box.get('detailBlur') as bool? ?? true;
+
+  Future<void> setDetailBlur(bool value) async {
+    await _box.put('detailBlur', value);
+    notifyListeners();
+  }
+
+  /// 播放倍率，0.5 ~ 2.0
+  double get playSpeed {
+    final raw = (_box.get('playSpeed') as num?)?.toDouble() ?? 1.0;
+    return raw.clamp(0.5, 2.0);
+  }
+
+  Future<void> setPlaySpeed(double value) async {
+    await _box.put('playSpeed', value.clamp(0.5, 2.0));
+    notifyListeners();
+  }
+
+  // ---------- 搜索历史 ----------
+
+  static const int _historyMax = 12;
+
+  /// 搜索历史开关。关掉之后不再记录，已有的也不显示（数据留着，回头打开还在）
+  bool get searchHistoryEnabled =>
+      _box.get('searchHistoryEnabled') as bool? ?? true;
+
+  Future<void> setSearchHistoryEnabled(bool value) async {
+    await _box.put('searchHistoryEnabled', value);
+    notifyListeners();
+  }
+
+  List<String> get searchHistory {
+    if (!searchHistoryEnabled) return <String>[];
+    final raw = _box.get('searchHistory');
+    if (raw is! List) return <String>[];
+    return raw.map((e) => e.toString()).toList();
+  }
+
+  /// 记一条搜索词。重复的提到最前面，最多留 12 条。
+  Future<void> pushSearchHistory(String keyword) async {
+    if (!searchHistoryEnabled) return;
+    final word = keyword.trim();
+    if (word.isEmpty) return;
+    final list = _rawHistory..remove(word);
+    list.insert(0, word);
+    if (list.length > _historyMax) list.removeRange(_historyMax, list.length);
+    await _box.put('searchHistory', list);
+    notifyListeners();
+  }
+
+  /// 不看开关的原始列表，内部用
+  List<String> get _rawHistory {
+    final raw = _box.get('searchHistory');
+    if (raw is! List) return <String>[];
+    return raw.map((e) => e.toString()).toList();
+  }
+
+  Future<void> removeSearchHistory(String keyword) async {
+    final list = _rawHistory..remove(keyword);
+    await _box.put('searchHistory', list);
+    notifyListeners();
+  }
+
+  Future<void> clearSearchHistory() async {
+    await _box.put('searchHistory', <String>[]);
+    notifyListeners();
+  }
+
+  // ---------- 睡眠定时 ----------
+
+  /// 上次用的分钟数，下次打开直接预填这个数
+  int get sleepMinutes =>
+      (_box.get('sleepMinutes') as int?)?.clamp(1, 600) ?? 30;
+
+  Future<void> setSleepMinutes(int value) async {
+    await _box.put('sleepMinutes', value.clamp(1, 600));
+    notifyListeners();
+  }
+
+  // ---------- 上次播放 ----------
+
+  String? get lastTrackId {
+    final raw = _box.get('lastTrackId');
+    return raw is String && raw.isNotEmpty ? raw : null;
+  }
+
+  int get lastPositionMs => (_box.get('lastPositionMs') as num?)?.toInt() ?? 0;
+
+  Future<void> saveLastPlayed(String? trackId, int positionMs) async {
+    await _box.put('lastTrackId', trackId ?? '');
+    await _box.put('lastPositionMs', positionMs);
+  }
+
+  /// 关掉「接着上次播」时清掉记录，下次启动就是干净的
+  Future<void> clearLastPlayed() async {
+    await _box.put('lastTrackId', '');
+    await _box.put('lastPositionMs', 0);
+  }
+
+  /// 启动时是否恢复上次那首
+  bool get resumeLast => _box.get('resumeLast') as bool? ?? true;
+
+  Future<void> setResumeLast(bool value) async {
+    await _box.put('resumeLast', value);
+    notifyListeners();
+  }
+}

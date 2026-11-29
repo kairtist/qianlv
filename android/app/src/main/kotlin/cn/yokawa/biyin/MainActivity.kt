@@ -1,0 +1,349 @@
+package cn.yokawa.biyin
+
+import android.Manifest
+import android.app.Activity
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.provider.DocumentsContract
+import android.provider.Settings
+import androidx.core.app.NotificationCompat
+import com.ryanheise.audioservice.AudioServiceActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
+import java.io.File
+
+/**
+ * 导出音频到用户自选的文件夹。
+ *
+ * 用 SAF（ACTION_OPEN_DOCUMENT_TREE）拿目录授权，再用 DocumentsContract
+ * 往里面写文件——不需要任何存储权限，Android 8 到 16 都能用。
+ */
+class MainActivity : AudioServiceActivity() {
+
+    private val channelName = "cn.yokawa.biyin/export"
+    private val requestTree = 41201
+    private var pendingResult: MethodChannel.Result? = null
+
+    private val systemChannelName = "cn.yokawa.biyin/system"
+    private val requestNotify = 41301
+    private var notifyResult: MethodChannel.Result? = null
+
+    companion object {
+        /// 渠道 ID 必须和 Dart 侧 JustAudioBackground.init 里传的一致。
+        /// 带 v2 是因为渠道的重要性一旦创建就改不了，换 ID 等于重新来过。
+        const val CHANNEL_ID = "cn.yokawa.biyin.channel.audio.v3"
+    }
+
+    override fun onCreate(savedInstanceState: android.os.Bundle?) {
+        super.onCreate(savedInstanceState)
+        // 抢在 AudioService 之前把渠道建好并锁定属性。
+        // 之后它用同一个 ID 再建一次，系统只会更新名称，不会覆盖重要性。
+        ensureChannel()
+    }
+
+    private fun ensureChannel() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val manager = getSystemService(NotificationManager::class.java) ?: return
+        val channel = NotificationChannel(
+            CHANNEL_ID,
+            "播放控制",
+            // LOW：不发声、不弹出，但常驻在通知栏，切歌不会「叮」一下
+            NotificationManager.IMPORTANCE_LOW,
+        ).apply {
+            description = "在通知栏和锁屏上显示正在播放的音频"
+            setShowBadge(false)
+            setSound(null, null)
+            enableVibration(false)
+            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+        }
+        manager.createNotificationChannel(channel)
+    }
+
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "pickFolder" -> pickFolder(result)
+                    "copyFile" -> {
+                        val tree = call.argument<String>("treeUri")
+                        val path = call.argument<String>("path")
+                        val name = call.argument<String>("name")
+                        if (tree == null || path == null || name == null) {
+                            result.error("bad_args", "参数不完整", null)
+                        } else {
+                            try {
+                                result.success(copyFile(tree, path, name))
+                            } catch (e: Exception) {
+                                result.error("copy_failed", e.message, null)
+                            }
+                        }
+                    }
+                    "exportMp3" -> {
+                        val tree = call.argument<String>("treeUri")
+                        val path = call.argument<String>("path")
+                        val name = call.argument<String>("name")
+                        if (tree == null || path == null || name == null) {
+                            result.error("bad_args", "参数不完整", null)
+                            return@setMethodCallHandler
+                        }
+                        val title = call.argument<String>("title") ?: ""
+                        val artist = call.argument<String>("artist") ?: ""
+                        val cover = call.argument<String>("coverPath")
+                        // 转一首歌要几秒，放主线程会直接 ANR
+                        Thread {
+                            try {
+                                val uri = exportMp3(tree, path, name, title, artist, cover)
+                                runOnUiThread { result.success(uri) }
+                            } catch (e: Exception) {
+                                runOnUiThread {
+                                    result.error("mp3_failed", e.message ?: "转码失败", null)
+                                }
+                            }
+                        }.start()
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+
+        // Android 13 起通知要运行时授权，没给的话前台服务的通知会被系统直接丢掉，
+        // 表现就是「播着歌但通知栏什么都没有」
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, systemChannelName)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "notificationStatus" -> result.success(notificationStatus())
+                    "requestNotification" -> requestNotification(result)
+                    "openNotificationSettings" -> {
+                        openNotificationSettings()
+                        result.success(null)
+                    }
+                    "testNotification" -> {
+                        sendTestNotification()
+                        result.success(null)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+    }
+
+    private fun notificationStatus(): String {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return "notRequired"
+        val granted = checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
+            PackageManager.PERMISSION_GRANTED
+        return if (granted) "granted" else "denied"
+    }
+
+    private fun requestNotification(result: MethodChannel.Result) {
+        if (notificationStatus() != "denied") {
+            result.success(true)
+            return
+        }
+        if (notifyResult != null) {
+            result.error("busy", "上一次请求还没结束", null)
+            return
+        }
+        notifyResult = result
+        requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), requestNotify)
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray,
+    ) {
+        if (requestCode == requestNotify) {
+            val result = notifyResult
+            notifyResult = null
+            result?.success(
+                grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED,
+            )
+            return
+        }
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+    }
+
+    private fun sendTestNotification() {
+        ensureChannel()
+        val intent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val pending = PendingIntent.getActivity(
+            this,
+            0,
+            intent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val notification = NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_music)
+            .setContentTitle("千律")
+            .setContentText("看到这条说明通知是通的，能收到就点掉吧")
+            .setContentIntent(pending)
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .build()
+        try {
+            androidx.core.app.NotificationManagerCompat.from(this).notify(9001, notification)
+        } catch (_: SecurityException) {
+            // 没授权就算了，UI 那边会引导去开
+        }
+    }
+
+    private fun openNotificationSettings() {
+        val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(
+                Settings.EXTRA_APP_PACKAGE,
+                packageName,
+            )
+        } else {
+            Intent(
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.parse("package:$packageName"),
+            )
+        }
+        try {
+            startActivity(intent)
+        } catch (_: Exception) {
+            startActivity(
+                Intent(
+                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:$packageName"),
+                ),
+            )
+        }
+    }
+
+    private fun pickFolder(result: MethodChannel.Result) {
+        if (pendingResult != null) {
+            result.error("busy", "上一次选择还没结束", null)
+            return
+        }
+        pendingResult = result
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+            addFlags(Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+        }
+        try {
+            startActivityForResult(intent, requestTree)
+        } catch (e: Exception) {
+            pendingResult = null
+            result.error("no_picker", e.message, null)
+        }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == requestTree) {
+            val result = pendingResult
+            pendingResult = null
+            val uri = if (resultCode == Activity.RESULT_OK) data?.data else null
+            if (uri == null) {
+                result?.success(null)
+                return
+            }
+            try {
+                contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                        Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                )
+            } catch (_: Exception) {
+            }
+            result?.success(uri.toString())
+            return
+        }
+        super.onActivityResult(requestCode, resultCode, data)
+    }
+
+    private fun copyFile(treeUriStr: String, path: String, name: String): String {
+        val src = File(path)
+        require(src.exists()) { "源文件不存在" }
+        val treeUri = Uri.parse(treeUriStr)
+        val parentDocId = DocumentsContract.getTreeDocumentId(treeUri)
+        val parent = DocumentsContract.buildDocumentUriUsingTree(treeUri, parentDocId)
+        val mime = if (name.endsWith(".mp3", ignoreCase = true)) "audio/mpeg" else "audio/mp4"
+
+        // 同名先删，避免系统自动改名为「名字 (1).m4a」
+        deleteExisting(treeUri, parentDocId, name)
+
+        val newUri = DocumentsContract.createDocument(contentResolver, parent, mime, name)
+            ?: throw IllegalStateException("无法在目标文件夹创建文件")
+        contentResolver.openOutputStream(newUri)?.use { out ->
+            src.inputStream().use { input -> input.copyTo(out, 64 * 1024) }
+        } ?: throw IllegalStateException("无法写入目标文件夹")
+        return newUri.toString()
+    }
+
+    /** m4a → mp3，解码用 MediaCodec，编码用包里的 LAME */
+    private fun exportMp3(
+        treeUriStr: String,
+        path: String,
+        name: String,
+        title: String,
+        artist: String,
+        coverPath: String?,
+    ): String {
+        val src = File(path)
+        require(src.exists()) { "源文件不存在" }
+        val treeUri = Uri.parse(treeUriStr)
+        val parentDocId = DocumentsContract.getTreeDocumentId(treeUri)
+        val parent = DocumentsContract.buildDocumentUriUsingTree(treeUri, parentDocId)
+
+        deleteExisting(treeUri, parentDocId, name)
+
+        val newUri = DocumentsContract.createDocument(contentResolver, parent, "audio/mpeg", name)
+            ?: throw IllegalStateException("无法在目标文件夹创建文件")
+        try {
+            Mp3Encoder.transcode(
+                source = src,
+                target = newUri,
+                resolver = contentResolver,
+                title = title.ifEmpty { name.removeSuffix(".mp3") },
+                artist = artist,
+                cover = coverPath?.takeIf { it.isNotEmpty() }?.let { File(it) },
+            )
+        } catch (e: Exception) {
+            // 失败就别在用户文件夹里留半截文件
+            try {
+                DocumentsContract.deleteDocument(contentResolver, newUri)
+            } catch (_: Exception) {
+            }
+            throw e
+        }
+        return newUri.toString()
+    }
+
+    private fun deleteExisting(treeUri: Uri, parentDocId: String, name: String) {
+        try {
+            val childrenUri =
+                DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentDocId)
+            contentResolver.query(
+                childrenUri,
+                arrayOf(
+                    DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                    DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                ),
+                null,
+                null,
+                null,
+            )?.use { cursor ->
+                while (cursor.moveToNext()) {
+                    if (cursor.getString(1) == name) {
+                        val docUri = DocumentsContract.buildDocumentUriUsingTree(
+                            treeUri,
+                            cursor.getString(0),
+                        )
+                        DocumentsContract.deleteDocument(contentResolver, docUri)
+                        break
+                    }
+                }
+            }
+        } catch (_: Exception) {
+        }
+    }
+}

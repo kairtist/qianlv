@@ -1,0 +1,140 @@
+import 'dart:async';
+
+import 'package:audio_service/audio_service.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'api/bili_api.dart';
+import 'app.dart';
+import 'audio/audio_handler.dart';
+import 'audio/player_engine.dart';
+import 'data/app_settings.dart';
+import 'data/auth_store.dart';
+import 'data/download_manager.dart';
+import 'data/library_store.dart';
+import 'data/playlist_store.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+
+  final api = BiliApi();
+
+  final library = LibraryStore();
+  await library.init();
+
+  final playlists = PlaylistStore();
+  await playlists.init();
+
+  final settings = AppSettings();
+  await settings.init();
+
+  final auth = AuthStore();
+  await auth.init();
+  // 恢复上次的登录态
+  if (auth.isLogin) api.cookie = auth.cookie;
+
+  final downloads = DownloadManager(
+    api: api,
+    library: library,
+    settings: settings,
+  );
+  await downloads.init();
+  downloads.maxConcurrent = settings.concurrency;
+
+  final player = PlayerEngine(downloads: downloads)
+    ..setAutoNext(true)
+    ..setDefaultRepeatIndex(settings.defaultRepeat);
+
+  // 通知栏 / 锁屏 / 控制中心的媒体会话。
+  // 必须在这里（runApp 之前）初始化，Android 侧的前台服务要靠它拿状态。
+  await AudioService.init(
+    builder: () => BiyinAudioHandler(player),
+    config: AudioServiceConfig(
+      // 和 MainActivity.CHANNEL_ID 一致。渠道重要性一旦创建就改不了，
+      // 所以每次大改都换新 ID（v2 → v3）。
+      androidNotificationChannelId: 'cn.yokawa.biyin.channel.audio.v3',
+      androidNotificationChannelName: '播放控制',
+      androidNotificationChannelDescription: '在通知栏和锁屏上显示正在播放的音频',
+      // 小图标必须是纯白剪影，用自适应启动图标会渲染成一块空白
+      androidNotificationIcon: 'drawable/ic_stat_music',
+      androidNotificationOngoing: true,
+      androidStopForegroundOnPause: false,
+      androidShowNotificationBadge: false,
+      androidNotificationClickStartsActivity: true,
+      // 预先下载封面，不然通知卡片会先空一块
+      preloadArtwork: true,
+    ),
+  );
+
+  // 播放即缓存：切到一首还没下过的歌，就顺手存到本地
+  String? autoCachedId;
+  // 顺手把队列里的下一首也提前拉下来。自动下一首时本地已经有文件，
+  // 就不用等网络，也不会出现「后台切歌完半天不出声」。
+  String? prefetchedFor;
+  Timer? prefetchTimer;
+  player.addListener(() {
+    final track = player.current;
+    if (track == null) return;
+
+    if (track.id != autoCachedId) {
+      autoCachedId = track.id;
+      // 切歌时顺手记一下，退出前不会丢
+      settings.saveLastPlayed(track.id, 0);
+      final latest = library.byId(track.id) ?? track;
+      if (!latest.isCached && !downloads.isDownloading(latest.id)) {
+        downloads.enqueue(latest).catchError((_) {});
+      }
+    }
+
+    if (player.sourceLoaded &&
+        prefetchedFor != track.id &&
+        player.queue.length > 1) {
+      prefetchedFor = track.id;
+      prefetchTimer?.cancel();
+      // 等几秒再拉，先让当前这首把带宽占住
+      prefetchTimer = Timer(const Duration(seconds: 4), () {
+        if (!player.sourceLoaded || player.queue.length < 2) return;
+        final next = player.queue[(player.index + 1) % player.queue.length];
+        final target = library.byId(next.id) ?? next;
+        if (target.isCached || downloads.isDownloading(target.id)) return;
+        downloads.enqueue(target).catchError((_) {});
+      });
+    }
+  });
+
+  // 记住播放位置：每 5 秒存一次就够了，不用跟着进度条每秒写盘
+  Timer.periodic(const Duration(seconds: 5), (_) {
+    if (!player.sourceLoaded) return;
+    final track = player.current;
+    if (track == null) return;
+    settings.saveLastPlayed(track.id, player.position.inMilliseconds);
+  });
+
+  unawaited(player.setSpeed(settings.playSpeed));
+
+  // 接着上次播：只把歌放回界面，不自动出声，用户按播放才继续
+  if (settings.resumeLast) {
+    final lastId = settings.lastTrackId;
+    if (lastId != null) {
+      final track = library.byId(lastId);
+      if (track != null) {
+        player.restoreLast(
+          track,
+          Duration(milliseconds: settings.lastPositionMs),
+          from: library.all,
+        );
+      }
+    }
+  }
+
+  runApp(
+    BiliEchoApp(
+      api: api,
+      library: library,
+      playlists: playlists,
+      settings: settings,
+      auth: auth,
+      downloads: downloads,
+      player: player,
+    ),
+  );
+}

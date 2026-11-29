@@ -33,37 +33,12 @@ class NotificationPermission {
     }
   }
 
-  /// 发一条测试通知，用来分辨「权限没给」和「播放没触发通知」
-  static Future<void> sendTest() async {
-    try {
-      await _channel.invokeMethod<void>('testNotification');
-    } catch (_) {}
-  }
-
-  /// 对照实验：发一条不用 MediaStyle 的普通三键通知
-  static Future<void> sendPlainTest() async {
-    try {
-      await _channel.invokeMethod<void>('testPlainNotification');
-    } catch (_) {}
-  }
-
   /// 跳到系统的本应用通知设置页（权限被永久拒绝时只能走这条）
   static Future<void> openSettings() async {
     try {
       await _channel.invokeMethod<void>('openNotificationSettings');
     } catch (_) {
       // 老系统或厂商 ROM 打不开就算了，不是关键路径
-    }
-  }
-
-  /// 诊断：读回当前所有通知的真实构成（actions 数、模板、服务状态）。
-  /// 只在排查「有封面没按钮」这类机型差异时用。
-  static Future<String> diagnose() async {
-    try {
-      return await _channel.invokeMethod<String>('diagNotifications') ??
-          '拿不到数据';
-    } catch (e) {
-      return '诊断失败：$e';
     }
   }
 }

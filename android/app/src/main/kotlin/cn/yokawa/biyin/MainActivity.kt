@@ -45,9 +45,12 @@ class MainActivity : AudioServiceActivity() {
     private var qrResult: MethodChannel.Result? = null
 
     companion object {
-        /// 渠道 ID 必须和 Dart 侧 JustAudioBackground.init 里传的一致。
-        /// 带 v2 是因为渠道的重要性一旦创建就改不了，换 ID 等于重新来过。
-        const val CHANNEL_ID = "cn.yokawa.biyin.channel.audio.v3"
+        /// 渠道 ID 必须和 Dart 侧 AudioService.init 里传的一致。
+        /// 带版本号是因为渠道的重要性一旦创建就改不了，换 ID 等于重新来过。
+        /// v4：荣耀 / HarmonyOS 把 LOW 重要性的通知当「静默通知」处理，
+        /// 折叠掉 MediaStyle 的按钮，也不进控制中心的媒体卡片。
+        /// 改成 DEFAULT + 关闭声音震动，既保留按钮，又不会切歌「叮」一下。
+        const val CHANNEL_ID = "cn.yokawa.biyin.channel.audio.v4"
     }
 
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
@@ -63,16 +66,24 @@ class MainActivity : AudioServiceActivity() {
         val channel = NotificationChannel(
             CHANNEL_ID,
             "播放控制",
-            // LOW：不发声、不弹出，但常驻在通知栏，切歌不会「叮」一下
-            NotificationManager.IMPORTANCE_LOW,
+            // DEFAULT 而不是 LOW：部分国产 ROM 会把 LOW 判成静默通知，
+            // 静默通知不展开操作按钮、也不进媒体卡片。声音和震动在下面关掉，
+            // 所以听感上和 LOW 一样安静。
+            NotificationManager.IMPORTANCE_DEFAULT,
         ).apply {
             description = "在通知栏和锁屏上显示正在播放的音频"
             setShowBadge(false)
+            // 双保险：有些 ROM 对 DEFAULT 会补一个默认提示音，显式置空
             setSound(null, null)
             enableVibration(false)
             lockscreenVisibility = Notification.VISIBILITY_PUBLIC
         }
         manager.createNotificationChannel(channel)
+        // 老的 v3 渠道不再使用，留着只会在设置页里多出一条重复的「播放控制」。
+        // 大概率还能顺带清掉用户之前手动关掉的开关。
+        for (old in listOf("cn.yokawa.biyin.channel.audio.v3", "cn.yokawa.biyin.channel.audio.v2")) {
+            runCatching { manager.deleteNotificationChannel(old) }
+        }
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {

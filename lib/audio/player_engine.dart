@@ -165,6 +165,16 @@ class PlayerEngine extends ChangeNotifier {
     return downloads.progressOf(t.id);
   }
 
+  /// 用户改了名字后，把播放器里持有的那份曲目换成新的，
+  /// 不然界面（标题、通知栏）显示的还是旧名。
+  void replaceCurrent(Track track) {
+    if (current?.id != track.id) return;
+    current = track;
+    final at = queue.indexWhere((t) => t.id == track.id);
+    if (at >= 0) queue[at] = track;
+    notifyListeners();
+  }
+
   bool get isPlaying => player.playing;
 
   bool get hasTrack => current != null;

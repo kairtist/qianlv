@@ -729,8 +729,6 @@ class _PlayerPageState extends State<PlayerPage>
                   ),
                   const SizedBox(height: 14),
                   _InfoRow(label: 'UP 主', value: track.author),
-                  if (track.isMultiPart)
-                    _InfoRow(label: '来自', value: track.title),
                   _InfoRow(label: '时长', value: track.durationText),
                   _InfoRow(
                     label: '音质',

@@ -46,9 +46,17 @@ class LibraryStore extends ChangeNotifier {
       if (track != null) result.add(track);
     }
 
-    // 老版本没有顺序表：保持「最新加的在上」的老习惯，升级后观感不变
+    // 老版本没有顺序表：保持「最新加的在上」的老习惯，升级后观感不变。
+    // 同一视频的多个分 P addedAt 完全相同，所以要拿 partIndex 再兜一次底，
+    // 否则顺序取决于排序算法是否稳定，可能 P3 跑到 P1 前面。
     final rest = map.values.toList()
-      ..sort((a, b) => b.addedAt.compareTo(a.addedAt));
+      ..sort((a, b) {
+        final byTime = b.addedAt.compareTo(a.addedAt);
+        if (byTime != 0) return byTime;
+        final byVideo = a.bvid.compareTo(b.bvid);
+        if (byVideo != 0) return byVideo;
+        return a.partIndex.compareTo(b.partIndex);
+      });
     result.addAll(rest);
     return result;
   }
@@ -83,6 +91,19 @@ class LibraryStore extends ChangeNotifier {
     final map = <String, dynamic>{};
     final ids = <String>[];
     for (final track in tracks) {
+      final existing = _box.get(track.id);
+      if (existing is Map) {
+        // 重复加入同一个视频时，新对象是「未缓存」的干净状态，直接写回去
+        // 会把已下载的标记和用户改过的名字一起冲掉。这些属于「用户已经
+        // 攒下来的东西」，只更新标题/封面/时长这类 B 站那边的内容。
+        final prev = Track.fromJson(existing);
+        track
+          ..fileName = prev.fileName
+          ..fileSize = prev.fileSize
+          ..status = prev.status
+          ..audioId = prev.audioId
+          ..customTitle = prev.customTitle;
+      }
       map[track.id] = track.toJson();
       ids.add(track.id);
     }
@@ -92,7 +113,10 @@ class LibraryStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// 新歌插到列表最前面，刚收藏的立刻能看到
+  /// 新歌插到列表最前面，刚收藏的立刻能看到。
+  ///
+  /// [ids] 的顺序会被原样保留，所以多 P 视频按 P1→P3 依次排在最上面，
+  /// 不会因为倒着插进去而颠倒。
   Future<void> _appendToOrder(List<String> ids) async {
     final order = _order;
     // 还没固化过顺序时不用管，[all] 会按添加时间排

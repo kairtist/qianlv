@@ -14,6 +14,7 @@ import '../models/track.dart';
 import '../theme.dart';
 import '../utils/format.dart';
 import '../widgets/cover_image.dart';
+import '../widgets/rename_dialog.dart';
 import '../widgets/gradient_button.dart';
 import '../widgets/playlist_picker.dart';
 import '../widgets/quality_sheet.dart';
@@ -674,7 +675,7 @@ class _PlayerPageState extends State<PlayerPage>
               child: Align(
                 alignment: Alignment.bottomCenter,
                 child: Text(
-                  track.title,
+                  track.displayTitle,
                   maxLines: 2,
                   textAlign: TextAlign.center,
                   overflow: TextOverflow.ellipsis,
@@ -720,7 +721,7 @@ class _PlayerPageState extends State<PlayerPage>
                 children: <Widget>[
                   const Center(child: SheetHandle()),
                   Text(
-                    track.title,
+                    track.displayTitle,
                     style: AppText.playerTitle.copyWith(
                       fontSize: 19,
                       height: 1.35,
@@ -728,6 +729,8 @@ class _PlayerPageState extends State<PlayerPage>
                   ),
                   const SizedBox(height: 14),
                   _InfoRow(label: 'UP 主', value: track.author),
+                  if (track.isMultiPart)
+                    _InfoRow(label: '来自', value: track.title),
                   _InfoRow(label: '时长', value: track.durationText),
                   _InfoRow(
                     label: '音质',
@@ -751,6 +754,29 @@ class _PlayerPageState extends State<PlayerPage>
                     value: track.isCached
                         ? '已缓存 · ${formatBytes(track.fileSize)}'
                         : '还没缓存到本地',
+                  ),
+                  _InfoRow(
+                    label: '重命名',
+                    value: '改成自己顺口的名字',
+                    trailing: Icons.edit_rounded,
+                    onTap: () async {
+                      final messenger2 = ScaffoldMessenger.of(context);
+                      Navigator.pop(sheetContext);
+                      final value = await showRenameDialog(context, track);
+                      if (value == null) return;
+                      final fresh = scope.library.byId(track.id);
+                      if (fresh == null) return;
+                      fresh.rename(value);
+                      await scope.library.put(fresh);
+                      scope.player.replaceCurrent(fresh);
+                      messenger2.showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            value.isEmpty ? '已恢复自动名字' : '已改名为「${fresh.displayTitle}」',
+                          ),
+                        ),
+                      );
+                    },
                   ),
                   _InfoRow(
                     label: 'BV 号',

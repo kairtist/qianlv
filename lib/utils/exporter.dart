@@ -106,7 +106,7 @@ Future<void> showExportSingle(BuildContext context, Track track) async {
   final tree = await _pickFolder(messenger);
   if (tree == null || tree.isEmpty) return;
 
-  final name = _safeFileName('${track.title} - ${track.author}');
+  final name = _safeFileName(track.exportName);
 
   if (format == 'm4a') {
     try {
@@ -124,14 +124,14 @@ Future<void> showExportSingle(BuildContext context, Track track) async {
 
   // mp3 要转码，给个转圈，别让人以为卡死了
   if (!context.mounted) return;
-  unawaited(_showBusyDialog(context, '正在转码成 MP3…', track.title));
+  unawaited(_showBusyDialog(context, '正在转码成 MP3…', track.displayTitle));
   try {
     final cover = await _coverPathFor(track);
     await _exportChannel.invokeMethod<String>('exportMp3', {
       'treeUri': tree,
       'path': file.path,
       'name': '$name.mp3',
-      'title': track.title,
+      'title': track.mediaTitle,
       'artist': track.author,
       'coverPath': ?cover,
     });
@@ -218,14 +218,14 @@ Future<void> showExportFlow(BuildContext context) async {
   try {
     for (final track in tracks) {
       if (cancelled) break;
-      current.value = track.title;
+      current.value = track.displayTitle;
       final file = scope.downloads.fileOf(track);
       if (!file.existsSync()) {
         failed++;
         done.value = ok + failed;
         continue;
       }
-      final name = _safeFileName('${track.title} - ${track.author}');
+      final name = _safeFileName(track.exportName);
       try {
         if (isMp3) {
           final cover = await _coverPathFor(track);
@@ -233,7 +233,7 @@ Future<void> showExportFlow(BuildContext context) async {
             'treeUri': tree,
             'path': file.path,
             'name': '$name.mp3',
-            'title': track.title,
+            'title': track.mediaTitle,
             'artist': track.author,
             'coverPath': ?cover,
           });

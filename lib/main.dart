@@ -56,7 +56,7 @@ Future<void> main() async {
     config: AudioServiceConfig(
       // 和 MainActivity.CHANNEL_ID 一致。渠道重要性一旦创建就改不了，
       // 所以每次大改都换新 ID（v2 → v3）。
-      androidNotificationChannelId: 'cn.yokawa.biyin.channel.audio.v3',
+      androidNotificationChannelId: 'cn.yokawa.biyin.channel.audio.v4',
       androidNotificationChannelName: '播放控制',
       androidNotificationChannelDescription: '在通知栏和锁屏上显示正在播放的音频',
       // 小图标必须是纯白剪影，用自适应启动图标会渲染成一块空白

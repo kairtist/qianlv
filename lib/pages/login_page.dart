@@ -155,8 +155,13 @@ class _LoginPageState extends State<LoginPage> with WidgetsBindingObserver {
     setState(() => _saving = true);
 
     try {
-      // 自己画一张干净的白底黑码，而不是截屏。截屏会带上圆角、透明度、
-      // 深色模式下的底色，扫码器容易认不出来。
+      // 二维码四周必须留白。规范要求至少 4 个模块宽，少了这一圈，
+      // 相册里的识别器会直接报「未解析」——用相机对着屏幕扫反而能过，
+      // 因为屏幕外还有亮色环境兜着。所以这里单独画一张带安静区的图。
+      const double code = 720;
+      const double quiet = 90;
+      const double side = code + quiet * 2;
+
       final painter = QrPainter(
         data: info.url,
         version: QrVersions.auto,
@@ -170,7 +175,18 @@ class _LoginPageState extends State<LoginPage> with WidgetsBindingObserver {
         // ignore: deprecated_member_use
         emptyColor: const Color(0xFFFFFFFF),
       );
-      final image = await painter.toImage(720);
+
+      final recorder = ui.PictureRecorder();
+      final canvas = ui.Canvas(recorder);
+      canvas.drawRect(
+        ui.Rect.fromLTWH(0, 0, side, side),
+        ui.Paint()..color = const ui.Color(0xFFFFFFFF),
+      );
+      canvas.translate(quiet, quiet);
+      painter.paint(canvas, const ui.Size(code, code));
+      final picture = recorder.endRecording();
+      final image = await picture.toImage(side.toInt(), side.toInt());
+      picture.dispose();
       final data = await image.toByteData(format: ui.ImageByteFormat.png);
       image.dispose();
       if (data == null) throw StateError('二维码画不出来');
@@ -376,7 +392,9 @@ class _LoginPageState extends State<LoginPage> with WidgetsBindingObserver {
                       data: _qr!.url,
                       version: QrVersions.auto,
                       backgroundColor: Colors.white,
-                      padding: EdgeInsets.zero,
+                      // 二维码自己要一圈安静区，不能贴边。外层容器只有 12px，
+                      // 换算下来不到 3 个模块，对着屏幕扫一直在边缘试探。
+                      padding: const EdgeInsets.all(8),
                     ),
                   ),
           ),

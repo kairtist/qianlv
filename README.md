@@ -35,6 +35,20 @@
 
 <br>
 
+## 长什么样
+
+<p align="center">
+  <img src="https://cdn.jsdelivr.net/gh/kairtist/qianlv@master/docs/shots/search.webp" width="30%">
+  <img src="https://cdn.jsdelivr.net/gh/kairtist/qianlv@master/docs/shots/search_result.webp" width="30%">
+  <img src="https://cdn.jsdelivr.net/gh/kairtist/qianlv@master/docs/shots/library.webp" width="30%">
+</p>
+
+<p align="center">
+  <img src="https://cdn.jsdelivr.net/gh/kairtist/qianlv@master/docs/shots/about.webp" width="30%">
+</p>
+
+<br>
+
 ## 装
 
 Android 7.0 及以上，点下面这行：

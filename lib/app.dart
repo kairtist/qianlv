@@ -13,6 +13,12 @@ import 'pages/disclaimer_page.dart';
 import 'pages/home_page.dart';
 import 'theme.dart';
 
+/// 全局 Navigator 句柄。
+///
+/// 通知栏那条「正在下载」被点开时，原生没法把 BuildContext 传过来，
+/// 只能靠这个 key 找到当前的导航栈，把下载面板推上去。
+final GlobalKey<NavigatorState> appNavigatorKey = GlobalKey<NavigatorState>();
+
 /// 全局依赖入口。用 InheritedWidget 而不是引入状态管理库，
 /// 让整个工程零额外概念，方便你以后自己改。
 class AppScope extends InheritedWidget {
@@ -122,6 +128,7 @@ class _BiliEchoAppState extends State<BiliEchoApp> with WidgetsBindingObserver {
           child: MaterialApp(
             title: '千律',
             debugShowCheckedModeBanner: false,
+            navigatorKey: appNavigatorKey,
             theme: theme,
             darkTheme: theme,
             themeMode: ThemeMode.system,

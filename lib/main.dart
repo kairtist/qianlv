@@ -173,6 +173,10 @@ Future<void> main() async {
       }
 
       if (!settings.disclaimerAccepted) return;
+
+      // 上一版下载的安装包已经装上了，顺手删掉，别每次更新都留 20MB 垃圾
+      unawaited(updateDownloader.purgeInstalled());
+
       await updates.checkOnLaunch();
       await _maybePromptUpdate(updates, updateDownloader, settings);
     }),

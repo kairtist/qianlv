@@ -121,7 +121,7 @@ class MiniPlayer extends StatelessWidget {
                                         ),
                                         const SizedBox(height: 4),
                                         Text(
-                                          track.title,
+                                          track.displayTitle,
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
                                           style: AppText.trackTitle.copyWith(

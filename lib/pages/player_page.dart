@@ -915,8 +915,13 @@ class _PlayerPageState extends State<PlayerPage>
   Widget _qualityChip(AppScope scope) {
     final track = scope.player.current;
     final switching = scope.player.switchingQuality;
+    final loading = scope.player.loading;
+    // 切到一首还没缓存的歌时，这里如实说「正在缓存 32%」，
+    // 不然顶栏还挂着上一首的码率，跟屏幕上换掉的封面互相打脸。
     final text = switching
         ? '正在换音质…'
+        : loading
+        ? '正在缓存 ${(scope.player.cacheProgress * 100).round()}%'
         : (track != null && track.isCached
               ? bitrateText(track.fileSize, track.duration)
               : 'AAC');

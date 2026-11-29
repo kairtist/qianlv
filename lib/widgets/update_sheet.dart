@@ -155,6 +155,21 @@ class _UpdateSheetState extends State<_UpdateSheet> {
             ),
             const SizedBox(height: 18),
             _actionButton(),
+            // 装不上的时候得有一条退路：把包扔掉重下一遍。
+            // 不扔的话下次会直接复用同一个文件，永远卡在这儿。
+            if (_stage == _Stage.done)
+              Center(
+                child: TextButton(
+                  onPressed: _redownload,
+                  child: Text(
+                    '装不上？重新下载一遍',
+                    style: AppText.caption.copyWith(
+                      fontSize: 12.5,
+                      color: AppColors.textSecondary.withValues(alpha: 0.75),
+                    ),
+                  ),
+                ),
+              ),
           ],
         ),
       ),
@@ -262,6 +277,19 @@ class _UpdateSheetState extends State<_UpdateSheet> {
         color: AppColors.textSecondary.withValues(alpha: 0.8),
       ),
     );
+  }
+
+  /// 把下好的包丢掉重来。
+  Future<void> _redownload() async {
+    final path = _apkPath;
+    if (path != null) await widget.downloader.discard(path);
+    if (!mounted) return;
+    setState(() {
+      _apkPath = null;
+      _error = null;
+      _stage = _Stage.idle;
+    });
+    await _start();
   }
 
   /// 手动叫一次安装器。自动拉起失败时这里是唯一的重试入口。

@@ -5,4 +5,4 @@
   删掉之后按钮图标号变成 0，EMUI 见到 0 就直接不画按钮。
 -->
 <resources xmlns:tools="http://schemas.android.com/tools"
-    tools:keep="@drawable/ic_media_play,@drawable/ic_media_pause,@drawable/ic_media_prev,@drawable/ic_media_next" />
+    tools:keep="@drawable/ic_media_play,@drawable/ic_media_pause,@drawable/ic_media_prev,@drawable/ic_media_next,@drawable/ic_media_close" />

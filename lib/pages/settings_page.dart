@@ -245,7 +245,7 @@ class SettingsView extends StatelessWidget {
                 const _Hairline(),
                 _SwitchRow(
                   title: '自动检查更新',
-                  sub: '启动时问一次 GitHub 有没有新版，24 小时最多一次',
+                  sub: '每次打开应用都问一次 GitHub，有新版就直接弹窗问你',
                   value: s.autoCheckUpdate,
                   onChanged: s.setAutoCheckUpdate,
                 ),

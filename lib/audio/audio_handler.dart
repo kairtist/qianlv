@@ -63,12 +63,39 @@ class BiyinAudioHandler extends BaseAudioHandler
             state != ProcessingState.idle &&
             state != ProcessingState.completed);
 
-    // 只有一首歌的时候不给上一首/下一首，按钮少一点更好按
+    // 只有一首歌的时候不给上一首/下一首，按钮少一点更好按。
     final canSkip = engine.queue.length > 1;
+    //
+    // 图标必须自己给。audio_service 自带的 audio_service_pause 这些 drawable
+    // 是运行时按名字反射查找的，构建时被当成没引用的资源删掉了，拿到的是 0。
+    // 图标为 0 的 action，AOSP 会退化成文字按钮，EMUI / HarmonyOS 直接把按钮
+    // 整个丢掉——表现就是「通知有封面、没有按钮、控制中心也不认」。
+    // 自己放在 res/drawable-*/ic_media_*.png，并用 res/raw/keep.xml 保住名字。
     final controls = <MediaControl>[
-      if (canSkip) MediaControl.skipToPrevious,
-      if (playing) MediaControl.pause else MediaControl.play,
-      if (canSkip) MediaControl.skipToNext,
+      if (canSkip)
+        const MediaControl(
+          androidIcon: 'drawable/ic_media_prev',
+          label: '上一首',
+          action: MediaAction.skipToPrevious,
+        ),
+      if (playing)
+        const MediaControl(
+          androidIcon: 'drawable/ic_media_pause',
+          label: '暂停',
+          action: MediaAction.pause,
+        )
+      else
+        const MediaControl(
+          androidIcon: 'drawable/ic_media_play',
+          label: '播放',
+          action: MediaAction.play,
+        ),
+      if (canSkip)
+        const MediaControl(
+          androidIcon: 'drawable/ic_media_next',
+          label: '下一首',
+          action: MediaAction.skipToNext,
+        ),
     ];
 
     // 睡眠定时的倒计时每秒都会 notify 一次，不节流的话通知栏也跟着每秒刷

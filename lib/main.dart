@@ -14,6 +14,15 @@ import 'data/library_store.dart';
 import 'data/playlist_store.dart';
 import 'data/update_checker.dart';
 import 'data/update_downloader.dart';
+import 'utils/update_notification.dart';
+import 'widgets/update_prompt.dart';
+import 'widgets/update_sheet.dart';
+
+/// 一次启动只问一次，避免「检查」和「缓存命中」两条路各弹一个窗
+bool _updatePrompted = false;
+
+/// 下载面板是否已经开着，防止通知连点叠出好几层
+bool _panelOpen = false;
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -43,7 +52,7 @@ Future<void> main() async {
   downloads.maxConcurrent = settings.concurrency;
 
   final updates = UpdateChecker(settings);
-  final updateDownloader = UpdateDownloader();
+  final updateDownloader = UpdateDownloader(settings);
 
   final player = PlayerEngine(downloads: downloads)
     ..setAutoNext(true)
@@ -131,6 +140,13 @@ Future<void> main() async {
     }
   }
 
+  // 通知栏那条下载进度被点开时，原生没法直接推一个 Flutter 页面，
+  // 只能把话传回来，由这里找到导航栈再开面板。
+  UpdateNotification.attach(
+    onOpenPanel: () => _openUpdatePanel(updates, updateDownloader),
+    onCancel: updateDownloader.cancel,
+  );
+
   runApp(
     BiliEchoApp(
       api: api,
@@ -146,8 +162,58 @@ Future<void> main() async {
   );
 
   // 首屏出来之后再查新版：冷启动本来就要解码封面、恢复播放队列，
-  // 再抢带宽会更慢。查不到就静默失败，不打扰人。
+  // 再抢带宽会更慢。
   unawaited(
-    Future<void>.delayed(const Duration(seconds: 4), updates.checkIfDue),
+    Future<void>.delayed(const Duration(seconds: 2), () async {
+      // app 是被通知点开的（可能进程刚重建），那就直接开下载面板
+      final pending = await UpdateNotification.consumePendingAction();
+      if (pending == 'openUpdatePanel') {
+        _openUpdatePanel(updates, updateDownloader);
+        return;
+      }
+
+      if (!settings.disclaimerAccepted) return;
+      await updates.checkOnLaunch();
+      await _maybePromptUpdate(updates, updateDownloader, settings);
+    }),
   );
+}
+
+/// 启动时问一句要不要更新。
+///
+/// 只有「真查到新版且没被忽略」才会弹；网络不通就静默过去，
+/// 绝不能因为查不到更新卡在启动流程上。
+Future<void> _maybePromptUpdate(
+  UpdateChecker updates,
+  UpdateDownloader downloader,
+  AppSettings settings,
+) async {
+  if (_updatePrompted) return;
+  if (!updates.shouldPrompt) return;
+
+  final ctx = appNavigatorKey.currentContext;
+  if (ctx == null) return;
+
+  _updatePrompted = true;
+  final choice = await showUpdatePrompt(ctx, checker: updates);
+
+  if (choice == UpdateChoice.ignore) {
+    final latest = updates.latest;
+    if (latest != null) await settings.ignoreVersion(latest);
+    return;
+  }
+
+  if (choice == UpdateChoice.download) {
+    _openUpdatePanel(updates, downloader);
+  }
+}
+
+/// 打开下载面板。已经开着就不再叠一层。
+void _openUpdatePanel(UpdateChecker updates, UpdateDownloader downloader) {
+  if (_panelOpen) return;
+  final ctx = appNavigatorKey.currentContext;
+  if (ctx == null) return;
+  _panelOpen = true;
+  showUpdateSheet(ctx, checker: updates, downloader: downloader)
+      .whenComplete(() => _panelOpen = false);
 }

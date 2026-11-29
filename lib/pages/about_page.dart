@@ -152,7 +152,18 @@ class AboutPage extends StatelessWidget {
               color: AppColors.line.withValues(alpha: 0.9),
             ),
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 18),
+          Center(
+            child: Text(
+              '一律千篇　一曲万年',
+              style: AppText.caption.copyWith(
+                fontSize: 13,
+                letterSpacing: 3.5,
+                color: AppColors.accent.withValues(alpha: 0.85),
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
           Center(
             child: Text(
               'By：${AppInfo.author}',

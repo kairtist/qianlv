@@ -18,10 +18,14 @@ class VideoPart {
   final int cid;
   final int duration;
 
+  /// B 站原始分 P 序号（从 1 开始）
+  final int index;
+
   const VideoPart({
     required this.title,
     required this.cid,
     required this.duration,
+    this.index = 1,
   });
 }
 
@@ -34,6 +38,9 @@ class VideoDetail {
   final String cover;
   final List<VideoPart> parts;
 
+  /// 链接里带的 ?p=3 指定的那一 P。没有就是 null。
+  final int? preferredIndex;
+
   const VideoDetail({
     required this.bvid,
     this.aid = 0,
@@ -41,17 +48,31 @@ class VideoDetail {
     required this.author,
     required this.cover,
     required this.parts,
+    this.preferredIndex,
   });
 
-  /// 转成可入库的曲目。多 P 视频会拆成多首。
+  /// 链接点了第 P 之后，默认勾选的那一条
+  int? get preferredCid {
+    final want = preferredIndex;
+    if (want == null) return null;
+    for (final part in parts) {
+      if (part.index == want) return part.cid;
+    }
+    return null;
+  }
+
+  /// 转成可入库的曲目。多 P 视频会拆成多首，每首都是独立的一条，
+  /// 只是额外记着它来自哪个视频、是第几 P。
   List<Track> toTracks() {
     final now = DateTime.now().millisecondsSinceEpoch;
+    final multi = parts.length > 1;
     return parts.map((p) {
-      final name = parts.length > 1 ? p.title : title;
       return Track(
         bvid: bvid,
         cid: p.cid,
-        title: name,
+        title: title,
+        partTitle: multi ? p.title : '',
+        partIndex: multi ? p.index : 0,
         author: author,
         cover: cover,
         duration: p.duration,
@@ -211,13 +232,15 @@ class BiliApi {
 
     final pages = (detail['pages'] as List?) ?? const <dynamic>[];
     final parts = <VideoPart>[];
-    for (final page in pages) {
+    for (var i = 0; i < pages.length; i++) {
+      final page = pages[i];
       if (page is! Map) continue;
       parts.add(
         VideoPart(
           title: _cleanTitle(page['part']?.toString() ?? ''),
           cid: (page['cid'] as num?)?.toInt() ?? 0,
           duration: (page['duration'] as num?)?.toInt() ?? 0,
+          index: (page['page'] as num?)?.toInt() ?? (i + 1),
         ),
       );
     }
@@ -228,6 +251,7 @@ class BiliApi {
           title: _cleanTitle(detail['title']?.toString() ?? '未命名'),
           cid: (detail['cid'] as num?)?.toInt() ?? 0,
           duration: (detail['duration'] as num?)?.toInt() ?? 0,
+          index: 1,
         ),
       );
     }
@@ -240,7 +264,15 @@ class BiliApi {
       author: (owner is Map ? owner['name']?.toString() : null) ?? '未知 UP 主',
       cover: _normalizeCover(detail['pic']?.toString() ?? ''),
       parts: parts.where((p) => p.cid != 0).toList(),
+      preferredIndex: _pageParam(text),
     );
+  }
+
+  /// 从链接里抠出 ?p=3 这种分 P 参数
+  static int? _pageParam(String text) {
+    final m = RegExp(r'[?&]p=(\d+)').firstMatch(text);
+    final v = m == null ? null : int.tryParse(m.group(1)!);
+    return (v == null || v <= 0) ? null : v;
   }
 
   /// 一次 playurl 就能拿到这个视频的全部音轨，缓存 25 分钟复用。

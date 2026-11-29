@@ -6,6 +6,7 @@
   <a href="https://github.com/kairtist/qianlv/releases/latest"><img alt="release" src="https://img.shields.io/github/v/release/kairtist/qianlv?style=flat-square&color=fb7299&label=release&logo=github&logoColor=white"></a>
   <img alt="platform" src="https://img.shields.io/badge/Android-7.0%2B-3DDC84?style=flat-square&logo=android&logoColor=white">
   <img alt="flutter" src="https://img.shields.io/badge/Flutter-3.50-02569B?style=flat-square&logo=flutter&logoColor=white">
+  <img alt="downloads" src="https://img.shields.io/github/downloads/kairtist/qianlv/total?style=flat-square&color=fb7299&label=downloads">
 </p>
 
 <p align="center">

@@ -7,6 +7,7 @@ import '../app.dart';
 import '../models/bili_extras.dart';
 import '../theme.dart';
 import '../widgets/cover_image.dart';
+import '../widgets/part_picker_sheet.dart';
 import 'add_page.dart';
 
 /// 搜索页。
@@ -165,21 +166,41 @@ class _SearchViewState extends State<SearchView>
 
     try {
       final detail = await scope.api.resolve(item.bvid);
-      final tracks = detail.toTracks();
+
+      // 多 P 视频先让用户挑，别一股脑全塞进库里
+      Set<int>? picked;
+      var autoCache = scope.settings.autoCache;
+      if (detail.parts.length > 1) {
+        if (!mounted) return;
+        Navigator.of(context, rootNavigator: true).pop();
+        final result = await showPartPicker(
+          context,
+          detail: detail,
+          autoCache: scope.settings.autoCache,
+        );
+        if (result == null || result.isEmpty) return;
+        picked = result.cids;
+        autoCache = result.autoCache;
+      }
+
+      final tracks = detail
+          .toTracks()
+          .where((t) => picked == null || picked.contains(t.cid))
+          .toList();
+      if (tracks.isEmpty) return;
       await scope.library.putAll(tracks);
-      if (scope.settings.autoCache) {
+      if (autoCache) {
         for (final track in tracks) {
           await scope.downloads.enqueue(track);
         }
       }
       if (!mounted) return;
-      Navigator.of(context, rootNavigator: true).pop();
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
             tracks.length > 1
-                ? '已加入 ${tracks.length} 首（多 P 视频）'
-                : (scope.settings.autoCache ? '已加入，正在后台缓存' : '已加入音频库'),
+                ? '已加入 ${tracks.length} 首${autoCache ? '，正在后台缓存' : ''}'
+                : (autoCache ? '已加入，正在后台缓存' : '已加入音频库'),
           ),
         ),
       );

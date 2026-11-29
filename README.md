@@ -37,17 +37,36 @@
 
 ## 长什么样
 
-<p align="center">
-  <img src="https://cdn.jsdelivr.net/gh/kairtist/qianlv@master/docs/shots/player.webp" width="30%">
-  <img src="https://cdn.jsdelivr.net/gh/kairtist/qianlv@master/docs/shots/comment.webp" width="30%">
-  <img src="https://cdn.jsdelivr.net/gh/kairtist/qianlv@master/docs/shots/search_result.webp" width="30%">
-</p>
-
-<p align="center">
-  <img src="https://cdn.jsdelivr.net/gh/kairtist/qianlv@master/docs/shots/search.webp" width="30%">
-  <img src="https://cdn.jsdelivr.net/gh/kairtist/qianlv@master/docs/shots/library.webp" width="30%">
-  <img src="https://cdn.jsdelivr.net/gh/kairtist/qianlv@master/docs/shots/about.webp" width="30%">
-</p>
+<table width="100%">
+  <tr>
+    <td align="center" width="33%">
+      <img src="https://cdn.jsdelivr.net/gh/kairtist/qianlv@master/docs/shots/player.webp" width="100%"><br>
+      <sub>整页就是封面。上下滑切歌，右滑推走，左滑翻评论</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="https://cdn.jsdelivr.net/gh/kairtist/qianlv@master/docs/shots/comment.webp" width="100%"><br>
+      <sub>不做抽屉，整页翻开，跟歌词页一个手感</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="https://cdn.jsdelivr.net/gh/kairtist/qianlv@master/docs/shots/search_result.webp" width="100%"><br>
+      <sub>关键词、BV 号、整条链接，扔进去都认</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="33%">
+      <img src="https://cdn.jsdelivr.net/gh/kairtist/qianlv@master/docs/shots/search.webp" width="100%"><br>
+      <sub>打开就知道该干什么，不用猜</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="https://cdn.jsdelivr.net/gh/kairtist/qianlv@master/docs/shots/library.webp" width="100%"><br>
+      <sub>全在本地，飞行模式里也照样翻</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="https://cdn.jsdelivr.net/gh/kairtist/qianlv@master/docs/shots/about.webp" width="100%"><br>
+      <sub>版本、免责、署名，都收在这一页</sub>
+    </td>
+  </tr>
+</table>
 
 <br>
 

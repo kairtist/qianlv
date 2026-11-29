@@ -5,6 +5,7 @@ import '../data/update_checker.dart';
 import '../data/update_downloader.dart';
 import '../theme.dart';
 import '../utils/format.dart';
+import '../utils/installer.dart';
 import 'update_prompt.dart';
 
 /// 应用内更新面板。
@@ -46,6 +47,7 @@ class _UpdateSheet extends StatefulWidget {
 class _UpdateSheetState extends State<_UpdateSheet> {
   _Stage _stage = _Stage.idle;
   String? _error;
+  String? _apkPath;
 
   @override
   void initState() {
@@ -96,11 +98,13 @@ class _UpdateSheetState extends State<_UpdateSheet> {
       return;
     }
 
-    // 前台的话原生已经把安装界面拉起来了，后台的话通知栏那条已经变成
-    // 「下载完成，点击安装」。面板留着也没用了。
-    setState(() => _stage = _Stage.done);
-    await Future<void>.delayed(const Duration(milliseconds: 500));
-    if (mounted) Navigator.of(context).maybePop();
+    // 面板故意留着不关：原生那边前台会直接把安装器拉起来，后台则退化成
+    // 一条通知。两种都不一定成功（ROM 拦安装器、纯净模式、权限被撤），
+    // 自动关掉会让人以为「点了没反应」，所以留一个手动重试的按钮。
+    setState(() {
+      _stage = _Stage.done;
+      _apkPath = path;
+    });
   }
 
   @override
@@ -217,9 +221,24 @@ class _UpdateSheetState extends State<_UpdateSheet> {
     }
 
     if (_stage == _Stage.done) {
+      if (_error != null) {
+        return Text(
+          _error!,
+          style: AppText.caption.copyWith(
+            fontSize: 12.5,
+            height: 1.7,
+            color: const Color(0xFFFF6B6B),
+          ),
+        );
+      }
       return Text(
-        '下载完成，正在打开安装界面…',
-        style: AppText.caption.copyWith(color: AppColors.accent),
+        '安装包已经下好了，点下面的按钮叫出系统安装器。'
+        '要是没反应，多半是系统把安装拦了，去设置里允许千律安装应用再试。',
+        style: AppText.caption.copyWith(
+          fontSize: 12.5,
+          height: 1.7,
+          color: AppColors.accent,
+        ),
       );
     }
 
@@ -245,13 +264,20 @@ class _UpdateSheetState extends State<_UpdateSheet> {
     );
   }
 
+  /// 手动叫一次安装器。自动拉起失败时这里是唯一的重试入口。
+  Future<void> _install() async {
+    final path = _apkPath;
+    if (path == null) return;
+    final err = await installApk(path);
+    if (!mounted || err == null) return;
+    setState(() => _error = err);
+  }
+
   Widget _actionButton() {
-    final busy = _stage == _Stage.downloading ||
-        _stage == _Stage.preparing ||
-        _stage == _Stage.done;
+    final busy = _stage == _Stage.downloading || _stage == _Stage.preparing;
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onTap: busy ? null : _start,
+      onTap: busy ? null : (_stage == _Stage.done ? _install : _start),
       child: Container(
         height: 48,
         alignment: Alignment.center,
@@ -263,7 +289,7 @@ class _UpdateSheetState extends State<_UpdateSheet> {
           switch (_stage) {
             _Stage.downloading => '正在下载…',
             _Stage.preparing => '准备中…',
-            _Stage.done => '已下载',
+            _Stage.done => '打开安装界面',
             _Stage.idle => _error == null ? '下载并安装' : '重试',
           },
           style: AppText.trackTitle.copyWith(

@@ -6,6 +6,7 @@ import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../app_info.dart';
 import '../utils/update_notification.dart';
 import 'app_settings.dart';
 
@@ -260,6 +261,83 @@ class UpdateDownloader extends ChangeNotifier {
       await UpdateNotification.stop(message: error);
       return null;
     }
+  }
+
+  /// 扫一遍下载目录，把「已经装上的版本」留下的包删掉。
+  ///
+  /// 文件名带版本号（qianlv-v1.4.8.apk），所以不用额外的账本：版本号不高于
+  /// 当前在跑的版本，就说明那个包已经装上了，留着纯粹白占 20MB。
+  /// 反过来，下好了还没装就重启，文件版本比当前高，一个字节都不碰。
+  ///
+  /// 认不出版本号的文件（state.json）不动，续传还用得着它。
+  Future<void> purgeInstalled() async {
+    if (downloading) return;
+    Directory dir;
+    try {
+      final root = await getApplicationSupportDirectory();
+      dir = Directory('${root.path}/update');
+      // 目录都还没建，说明一次都没下过，不用费劲
+      if (!dir.existsSync()) return;
+    } catch (_) {
+      return;
+    }
+    final current = _parseVersion(AppInfo.version);
+    if (current == null) return;
+
+    List<FileSystemEntity> entries;
+    try {
+      entries = dir.listSync();
+    } catch (_) {
+      return;
+    }
+
+    for (final entity in entries) {
+      if (entity is! File) continue;
+      final name = entity.path.split('/').last;
+      final v = _versionInName(name);
+      if (v == null) continue;
+      final stamp = _parseVersion(v);
+      if (stamp == null) continue;
+      if (_compareVersions(stamp, current) <= 0) {
+        await _quietDelete(entity);
+      }
+    }
+  }
+
+  /// 丢掉某个下好的包，下次从头再来。
+  ///
+  /// 用在「包下完了但系统死活装不上」的情况：不清掉的话，下次点更新会
+  /// 因为文件已存在而被直接复用，用户永远卡在同一个坏包上。
+  Future<void> discard(String path) async {
+    await _quietDelete(File(path));
+    try {
+      await _quietDelete(File('$path.part'));
+      final dir = File(path).parent;
+      await _quietDelete(File('${dir.path}/state.json'));
+    } catch (_) {}
+  }
+
+  /// 从文件名里抠出版本号，抠不到返回 null。
+  static String? _versionInName(String name) {
+    final m = RegExp(r'v?(\d+\.\d+\.\d+)').firstMatch(name);
+    return m?.group(1);
+  }
+
+  static List<int>? _parseVersion(String v) {
+    final m = RegExp(r'(\d+)\.(\d+)\.(\d+)').firstMatch(v);
+    if (m == null) return null;
+    return <int>[
+      int.parse(m.group(1)!),
+      int.parse(m.group(2)!),
+      int.parse(m.group(3)!),
+    ];
+  }
+
+  static int _compareVersions(List<int> a, List<int> b) {
+    for (var i = 0; i < 3; i++) {
+      if (a[i] != b[i]) return a[i].compareTo(b[i]);
+    }
+    return 0;
   }
 
   /// 下载文件放在 files/update 而不是 cache/update。

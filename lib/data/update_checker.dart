@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -20,19 +22,42 @@ int compareVersions(String a, String b) {
   return 0;
 }
 
+/// 一条版本说明。发版时 Release 正文写的那一句话。
+class ReleaseNote {
+  const ReleaseNote({required this.version, required this.body});
+
+  final String version;
+  final String body;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'version': version,
+        'body': body,
+      };
+
+  static ReleaseNote? fromJson(dynamic raw) {
+    if (raw is! Map) return null;
+    final v = raw['version'];
+    if (v is! String || v.isEmpty) return null;
+    final b = raw['body'];
+    return ReleaseNote(version: v, body: b is String ? b : '');
+  }
+}
+
 /// 去 GitHub 问最新版本。
 ///
-/// 只做「提醒」，不下载也不安装——apk 只能由系统安装器装，能做的上限
-/// 就是给个链接跳浏览器。
+/// 现在拉的是 release 列表而不是单个 latest：跨好几个版本更新时，
+/// 用户需要知道中间每一版改了什么，只说「更新到 1.4.6」等于什么也没说。
 class UpdateChecker extends ChangeNotifier {
-  UpdateChecker(this.settings);
+  UpdateChecker(this.settings) {
+    _restoreNotes();
+  }
 
   final AppSettings settings;
 
   final Dio _dio = Dio(
     BaseOptions(
       connectTimeout: const Duration(seconds: 6),
-      receiveTimeout: const Duration(seconds: 6),
+      receiveTimeout: const Duration(seconds: 8),
     ),
   );
 
@@ -41,7 +66,7 @@ class UpdateChecker extends ChangeNotifier {
   /// 最近一次检查失败了（多半是连不上 api.github.com）
   bool failed = false;
 
-  /// 服务器上的最新版本号，例如 "1.3.9"
+  /// 服务器上的最新版本号，例如 "1.4.5"
   String? latest;
 
   /// release 页面地址，拿不到就用固定的 releases/latest
@@ -53,26 +78,42 @@ class UpdateChecker extends ChangeNotifier {
 
   String apkName = 'qianlv.apk';
 
+  /// 比当前版本新的所有版本说明，新的在前。
+  ///
+  /// 从 1.4.0 直接升到 1.4.6 时，这里会是 1.4.6 / 1.4.5 / 1.4.4 / 1.4.3 / 1.4.2 / 1.4.1
+  /// 六条——用户能看到自己错过了什么，而不是只看到最后一句。
+  List<ReleaseNote> notes = const <ReleaseNote>[];
+
   bool get hasUpdate =>
       latest != null && compareVersions(latest!, AppInfo.version) > 0;
 
-  /// 启动时调用一次。
+  /// 该不该弹窗问用户。
   ///
-  /// 24 小时内只真查一次：图省流量，也避开 GitHub 未登录请求每小时 60 次
-  /// 的限额。关掉「自动检查更新」就完全不联网。
-  Future<void> checkIfDue() async {
-    if (!settings.autoCheckUpdate) return;
+  /// 被「忽略此版本」压住的版本不再提示；等服务器上的版本号超过它，
+  /// 自然会重新问一次。
+  bool get shouldPrompt =>
+      hasUpdate && settings.ignoredVersion != latest;
 
-    final cached = settings.latestVersion;
-    if (cached != null && cached.isNotEmpty) {
-      latest = cached;
-      notifyListeners();
+  void _restoreNotes() {
+    final raw = settings.updateNotes;
+    if (raw == null || raw.isEmpty) return;
+    try {
+      final list = jsonDecode(raw);
+      if (list is! List) return;
+      notes = list
+          .map(ReleaseNote.fromJson)
+          .whereType<ReleaseNote>()
+          .toList(growable: false);
+    } catch (_) {
+      // 存档坏了就当没有，下次联网会重写
     }
+  }
 
-    final at = settings.updateCheckedAt;
-    final due = at == null || DateTime.now().difference(at).inHours >= 24;
-    if (!due) return;
-
+  /// 启动时调用。每次都真查一次。
+  ///
+  /// GitHub 未登录限额是 60 次/小时，一次冷启动一次，远远够用。
+  Future<void> checkOnLaunch() async {
+    if (!settings.autoCheckUpdate) return;
     await check(silent: true);
   }
 
@@ -84,39 +125,79 @@ class UpdateChecker extends ChangeNotifier {
     if (!silent) notifyListeners();
 
     try {
+      // 多拉一些，跨版本更新时能把中间每一条都列出来
       final res = await _dio.get<dynamic>(
-        'https://api.github.com/repos/${AppInfo.repo}/releases/latest',
+        'https://api.github.com/repos/${AppInfo.repo}/releases?per_page=40',
         options: Options(
           headers: <String, dynamic>{'Accept': 'application/vnd.github+json'},
         ),
       );
-      final data = res.data;
-      final tag = data is Map ? (data['tag_name'] as String? ?? '') : '';
-      final page = data is Map ? (data['html_url'] as String? ?? '') : '';
-      final clean = tag.replaceFirst(RegExp('^v'), '');
-      if (clean.isNotEmpty) {
-        latest = clean;
-        releasesPage = page.isEmpty ? AppInfo.releasesUrl : page;
 
-        // 从附件里挑 apk：release 里可能还挂着源码包和校验文件
-        apkUrl = null;
-        final assets = data is Map ? (data['assets'] as List?) : null;
-        for (final asset in assets ?? const <dynamic>[]) {
-          if (asset is! Map) continue;
-          final name = asset['name'] as String? ?? '';
-          if (!name.endsWith('.apk')) continue;
-          apkUrl = asset['browser_download_url'] as String?;
-          apkName = name;
-          break;
+      final data = res.data;
+      if (data is! List) {
+        failed = true;
+      } else {
+        final parsed = <ReleaseNote>[];
+        String? newest;
+        String page = '';
+        String? url;
+        var name = 'qianlv.apk';
+        Map? newestRaw;
+
+        for (final item in data) {
+          if (item is! Map) continue;
+          if (item['draft'] == true) continue;
+          final tag = (item['tag_name'] as String? ?? '')
+              .replaceFirst(RegExp('^v'), '');
+          if (tag.isEmpty) continue;
+
+          if (newest == null || compareVersions(tag, newest) > 0) {
+            newest = tag;
+            newestRaw = item;
+          }
+
+          // 只留比当前这条应用新的版本。等于当前的没必要列，
+          // 更旧的更没必要——用户已经装过了。
+          if (compareVersions(tag, AppInfo.version) > 0) {
+            parsed.add(ReleaseNote(
+              version: tag,
+              body: (item['body'] as String? ?? '').trim(),
+            ));
+          }
         }
 
-        await settings.saveUpdateCheck(clean);
-      } else {
-        failed = true;
+        if (newest != null) {
+          latest = newest;
+          notes = parsed
+            ..sort((a, b) => compareVersions(b.version, a.version));
+
+          if (newestRaw != null) {
+            page = newestRaw['html_url'] as String? ?? '';
+            final assets = newestRaw['assets'] as List?;
+            for (final asset in assets ?? const <dynamic>[]) {
+              if (asset is! Map) continue;
+              final fileName = asset['name'] as String? ?? '';
+              if (!fileName.endsWith('.apk')) continue;
+              url = asset['browser_download_url'] as String?;
+              name = fileName;
+              break;
+            }
+          }
+          releasesPage = page.isEmpty ? AppInfo.releasesUrl : page;
+          apkUrl = url;
+          apkName = name;
+
+          await settings.saveUpdateCheck(newest);
+          await settings.saveUpdateNotes(
+            jsonEncode(notes.map((n) => n.toJson()).toList()),
+          );
+        } else {
+          failed = true;
+        }
       }
     } catch (_) {
       // 国内直连 api.github.com 超时是常态，不该打扰用户。
-      // 但时间要记下来，否则每次冷启动都白等 6 秒。
+      // 但时间要记下来，否则每次冷启动都白等。
       failed = true;
       await settings.saveUpdateCheck(null);
     }

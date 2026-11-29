@@ -284,4 +284,37 @@ class AppSettings extends ChangeNotifier {
     if (version != null) await _box.put('latestVersion', version);
     await _box.put('updateCheckedAt', DateTime.now().millisecondsSinceEpoch);
   }
+
+  /// 用户点了「忽略此版本」记下来的版本号。
+  ///
+  /// 只压住这一个版本：等服务器上的版本比它更高，自然就会重新提示，
+  /// 所以这里不需要额外的清除逻辑。
+  String? get ignoredVersion {
+    final raw = _box.get('ignoredVersion');
+    return raw is String && raw.isNotEmpty ? raw : null;
+  }
+
+  Future<void> ignoreVersion(String version) async {
+    await _box.put('ignoredVersion', version);
+    notifyListeners();
+  }
+
+  /// 缓存的版本说明列表（JSON）。
+  ///
+  /// 启动时先读它，界面能立刻显示「更新了什么」，不用等网络来回。
+  String? get updateNotes => _box.get('updateNotes') as String?;
+
+  Future<void> saveUpdateNotes(String json) async {
+    await _box.put('updateNotes', json);
+  }
+
+  /// 上一次下载成功的镜像前缀（空串是直连）。
+  ///
+  /// 下次下载优先用它，省掉一轮四个源的探测——那四个 HEAD 请求
+  /// 在国内网络下也要花两三秒。
+  String? get lastGoodMirror => _box.get('lastGoodMirror') as String?;
+
+  Future<void> setLastGoodMirror(String prefix) async {
+    await _box.put('lastGoodMirror', prefix);
+  }
 }

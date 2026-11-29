@@ -106,6 +106,8 @@ class UpdateService : Service() {
                     svc?.stopSelf()
                     return
                 }
+                // 前台却没弹出来，必须让用户知道为什么，不然就是「点了没反应」
+                MainActivity.toast(ctx, err)
             }
 
             postDone(ctx, path, fileName)

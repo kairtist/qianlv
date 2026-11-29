@@ -7,6 +7,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.ContentValues
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -51,6 +52,57 @@ class MainActivity : AudioServiceActivity() {
         /// 折叠掉 MediaStyle 的按钮，也不进控制中心的媒体卡片。
         /// 改成 DEFAULT + 关闭声音震动，既保留按钮，又不会切歌「叮」一下。
         const val CHANNEL_ID = "cn.yokawa.biyin.channel.audio.v4"
+
+        /// 界面是不是在前台。下载完成时据此决定「直接弹安装器」还是「发通知」。
+        var isForeground = false
+
+        /// 通往 Dart 的通道，给 UpdateService 传话用
+        private var dartChannel: MethodChannel? = null
+
+        /// 启动 Activity 时带过来的意图，Dart 起来后会来取一次
+        private var pendingAction: String? = null
+        private var pendingApkPath: String? = null
+
+        fun sendToDart(method: String) {
+            try {
+                dartChannel?.invokeMethod(method, null)
+            } catch (_: Exception) {
+            }
+        }
+
+        /**
+         * 调起系统安装器。返回 null 表示已经拉起，返回字符串是给用户看的原因。
+         *
+         * 抽成静态是因为 UpdateService 也要用：下载完的时候服务还在，
+         * Activity 可能已经不在前台了。
+         */
+        fun launchInstaller(context: Context, path: String): String? {
+            val file = File(path)
+            if (!file.exists() || file.length() <= 0L) {
+                return "安装包不存在，重新下载一次试试"
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                !context.packageManager.canRequestPackageInstalls()
+            ) {
+                return "请在系统设置里允许千律安装应用"
+            }
+            return try {
+                val uri = FileProvider.getUriForFile(
+                    context,
+                    "${context.packageName}.fileprovider",
+                    file,
+                )
+                val intent = Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(uri, "application/vnd.android.package-archive")
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(intent)
+                null
+            } catch (e: Exception) {
+                e.message ?: "调起安装器失败"
+            }
+        }
     }
 
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
@@ -58,6 +110,50 @@ class MainActivity : AudioServiceActivity() {
         // 抢在 AudioService 之前把渠道建好并锁定属性。
         // 之后它用同一个 ID 再建一次，系统只会更新名称，不会覆盖重要性。
         ensureChannel()
+        UpdateService.ensureChannels(this)
+        handleIntent(intent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        isForeground = true
+        // 点「下载完成」那条通知进来时，onCreate 阶段还不算前台，
+        // 装不了，先存着，等这里再补上
+        val apk = pendingApkPath
+        if (!apk.isNullOrBlank()) {
+            pendingApkPath = null
+            launchInstaller(this, apk)
+        }
+    }
+
+    override fun onPause() {
+        isForeground = false
+        super.onPause()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIntent(intent)
+    }
+
+    /// 通知栏点过来时带了什么活，先记下来，能直接给 Dart 就直接给。
+    private fun handleIntent(intent: Intent?) {
+        if (intent == null) return
+        if (intent.getBooleanExtra("openUpdatePanel", false)) {
+            intent.removeExtra("openUpdatePanel")
+            pendingAction = "openUpdatePanel"
+            sendToDart("openUpdatePanel")
+        }
+        val apk = intent.getStringExtra("installApkPath")
+        if (!apk.isNullOrBlank()) {
+            intent.removeExtra("installApkPath")
+            if (isForeground) {
+                launchInstaller(this, apk)
+            } else {
+                pendingApkPath = apk
+            }
+        }
     }
 
     private fun ensureChannel() {
@@ -197,6 +293,49 @@ class MainActivity : AudioServiceActivity() {
                     else -> result.notImplemented()
                 }
             }
+
+        // 更新下载：进度通知、取消、点通知回到面板。
+        // 下载本体在 Dart 侧跑，这里只负责通知和前后台判断。
+        val updateChannel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "cn.yokawa.biyin/update",
+        )
+        dartChannel = updateChannel
+        updateChannel.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "startUpdate" -> {
+                    val name = call.argument<String>("fileName") ?: "新版本"
+                    val total = call.argument<Int>("total") ?: 0
+                    UpdateService.start(this, name, total)
+                    result.success(null)
+                }
+                "updateProgress" -> {
+                    val received = call.argument<Int>("received") ?: 0
+                    val total = call.argument<Int>("total") ?: 0
+                    UpdateService.progress(this, received, total)
+                    result.success(null)
+                }
+                "finishUpdate" -> {
+                    val path = call.argument<String>("path")
+                    if (path.isNullOrBlank()) {
+                        result.error("bad_args", "路径为空", null)
+                    } else {
+                        UpdateService.done(this, path, File(path).name)
+                        result.success(null)
+                    }
+                }
+                "stopUpdate" -> {
+                    UpdateService.cancelForeground(this)
+                    result.success(null)
+                }
+                "consumePendingAction" -> {
+                    val action = pendingAction
+                    pendingAction = null
+                    result.success(action)
+                }
+                else -> result.notImplemented()
+            }
+        }
     }
 
     /**
@@ -230,14 +369,12 @@ class MainActivity : AudioServiceActivity() {
         }
 
         try {
-            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
-            val intent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(uri, "application/vnd.android.package-archive")
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val err = launchInstaller(this, path)
+            if (err == null) {
+                result.success(null)
+            } else {
+                result.error("install_failed", err, null)
             }
-            startActivity(intent)
-            result.success(null)
         } catch (e: Exception) {
             result.error("install_failed", e.message ?: "调起安装器失败", null)
         }

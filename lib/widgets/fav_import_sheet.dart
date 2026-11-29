@@ -2,11 +2,11 @@ import 'package:material_ui/material_ui.dart';
 
 import '../app.dart';
 import '../models/bili_extras.dart';
-import '../models/track.dart';
 import '../theme.dart';
 import '../utils/navigation.dart';
 import '../pages/login_page.dart';
 import 'gradient_button.dart';
+import 'part_picker_sheet.dart';
 
 /// 把 B 站账号的某个收藏夹整夹导入成一个歌单。
 Future<void> showFavImportSheet(BuildContext context) {
@@ -137,15 +137,39 @@ class _FavImportSheetState extends State<_FavImportSheet> {
           progress.value = '正在导入 $imported 首…\n${item.title}';
           try {
             final detail = await scope.api.resolve(item.bvid);
-            final tracks = detail.toTracks();
+            var tracks = detail.toTracks();
             if (tracks.isEmpty) {
               skipped++;
               continue;
             }
-            final Track track = tracks.first;
-            await scope.library.put(track);
-            ids.add(track.id);
-            imported++;
+
+            // 多 P 视频当场让用户挑：选哪几 P、跳过，都不打断后面的批量导入。
+            // 用 rootNavigator 保证浮在进度弹窗上面。
+            if (detail.parts.length > 1) {
+              if (cancelled || !mounted) break;
+              progress.value = '这个视频有 ${detail.parts.length} 个分P，挑一下…\n${item.title}';
+              final result = await showPartPicker(
+                context,
+                detail: detail,
+                autoCache: false,
+                allowSkip: true,
+              );
+              if (result == null) {
+                cancelled = true;
+                break;
+              }
+              if (result.skipped || result.isEmpty) {
+                skipped++;
+                continue;
+              }
+              tracks = tracks
+                  .where((t) => result.cids.contains(t.cid))
+                  .toList();
+            }
+
+            await scope.library.putAll(tracks);
+            ids.addAll(tracks.map((t) => t.id));
+            imported += tracks.length;
           } catch (_) {
             // 单个视频失效不影响整夹导入
             skipped++;

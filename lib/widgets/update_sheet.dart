@@ -5,12 +5,15 @@ import '../data/update_checker.dart';
 import '../data/update_downloader.dart';
 import '../theme.dart';
 import '../utils/format.dart';
-import '../utils/installer.dart';
+import 'update_prompt.dart';
 
 /// 应用内更新面板。
 ///
-/// 点「立即更新」就在面板里下载，下完直接调系统安装器，全程不跳浏览器。
-/// 直连和三个镜像会自动挑一个快的，卡住就换下家。
+/// 点「下载」就在面板里下载，下完由原生决定怎么装：在前台直接弹安装器，
+/// 在后台发一条可点的通知。全程不跳浏览器。
+///
+/// 面板可以随手关掉——下载不会停，通知栏那条进度会一直跟着，
+/// 点它就能回到这个面板。
 Future<void> showUpdateSheet(
   BuildContext context, {
   required UpdateChecker checker,
@@ -20,6 +23,7 @@ Future<void> showUpdateSheet(
     context: context,
     backgroundColor: AppColors.surface,
     isDismissible: true,
+    isScrollControlled: true,
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
     ),
@@ -27,7 +31,7 @@ Future<void> showUpdateSheet(
   );
 }
 
-enum _Stage { idle, preparing, downloading, installing, done }
+enum _Stage { idle, preparing, downloading, done }
 
 class _UpdateSheet extends StatefulWidget {
   const _UpdateSheet({required this.checker, required this.downloader});
@@ -46,8 +50,12 @@ class _UpdateSheetState extends State<_UpdateSheet> {
   @override
   void initState() {
     super.initState();
-    // 面板关掉时把下载器状态清干净，不然下次打开还挂着上一次的进度
-    widget.downloader.reset();
+    // 从通知栏点回来时下载可能还在跑，直接接着显示进度，别重置
+    if (widget.downloader.downloading) {
+      _stage = _Stage.downloading;
+    } else {
+      widget.downloader.reset();
+    }
   }
 
   Future<void> _start() async {
@@ -76,6 +84,7 @@ class _UpdateSheetState extends State<_UpdateSheet> {
     final path = await widget.downloader.download(
       url: url,
       fileName: widget.checker.apkName,
+      version: widget.checker.latest ?? '',
     );
     if (!mounted) return;
 
@@ -87,21 +96,11 @@ class _UpdateSheetState extends State<_UpdateSheet> {
       return;
     }
 
-    setState(() => _stage = _Stage.installing);
-    final failure = await installApk(path);
-    if (!mounted) return;
-
-    if (failure == null) {
-      setState(() => _stage = _Stage.done);
-      // 安装界面已经盖在上面了，面板没必要留着
-      await Future<void>.delayed(const Duration(milliseconds: 600));
-      if (mounted) Navigator.of(context).maybePop();
-    } else {
-      setState(() {
-        _stage = _Stage.idle;
-        _error = failure;
-      });
-    }
+    // 前台的话原生已经把安装界面拉起来了，后台的话通知栏那条已经变成
+    // 「下载完成，点击安装」。面板留着也没用了。
+    setState(() => _stage = _Stage.done);
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    if (mounted) Navigator.of(context).maybePop();
   }
 
   @override
@@ -142,22 +141,15 @@ class _UpdateSheetState extends State<_UpdateSheet> {
                 ),
               ],
             ),
-            const SizedBox(height: 8),
-            Text(
-              '安装包直接从 GitHub 下载，约 20MB。下载完会调起系统的安装界面，'
-              '确认那一下还是由你来点。',
-              style: AppText.caption.copyWith(
-                fontSize: 12.5,
-                height: 1.7,
-                color: AppColors.textSecondary.withValues(alpha: 0.8),
-              ),
-            ),
-            const SizedBox(height: 20),
+            const SizedBox(height: 14),
+            // 跨版本更新时这里会把中间每一版都列出来
+            ReleaseNotesView(notes: widget.checker.notes),
+            const SizedBox(height: 18),
             ListenableBuilder(
               listenable: widget.downloader,
               builder: (context, _) => _body(),
             ),
-            const SizedBox(height: 20),
+            const SizedBox(height: 18),
             _actionButton(),
           ],
         ),
@@ -205,6 +197,14 @@ class _UpdateSheetState extends State<_UpdateSheet> {
               ),
             ],
           ),
+          const SizedBox(height: 6),
+          Text(
+            '可以关掉这一页，通知栏会接着显示进度',
+            style: AppText.caption.copyWith(
+              fontSize: 11.5,
+              color: AppColors.textSecondary.withValues(alpha: 0.55),
+            ),
+          ),
         ],
       );
     }
@@ -216,16 +216,9 @@ class _UpdateSheetState extends State<_UpdateSheet> {
       );
     }
 
-    if (_stage == _Stage.installing) {
-      return Text(
-        '正在打开安装界面…',
-        style: AppText.caption.copyWith(color: AppColors.accent),
-      );
-    }
-
     if (_stage == _Stage.done) {
       return Text(
-        '安装界面已打开，按提示操作就行。',
+        '下载完成，正在打开安装界面…',
         style: AppText.caption.copyWith(color: AppColors.accent),
       );
     }
@@ -242,6 +235,7 @@ class _UpdateSheetState extends State<_UpdateSheet> {
     }
 
     return Text(
+      '约 20MB，断了下一次会接着下，不会从头来。'
       '签名和当前版本一致，装上是覆盖升级，缓存的歌和歌单都还在。',
       style: AppText.caption.copyWith(
         fontSize: 12.5,
@@ -254,10 +248,10 @@ class _UpdateSheetState extends State<_UpdateSheet> {
   Widget _actionButton() {
     final busy = _stage == _Stage.downloading ||
         _stage == _Stage.preparing ||
-        _stage == _Stage.installing;
+        _stage == _Stage.done;
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onTap: busy || _stage == _Stage.done ? null : _start,
+      onTap: busy ? null : _start,
       child: Container(
         height: 48,
         alignment: Alignment.center,
@@ -269,9 +263,8 @@ class _UpdateSheetState extends State<_UpdateSheet> {
           switch (_stage) {
             _Stage.downloading => '正在下载…',
             _Stage.preparing => '准备中…',
-            _Stage.installing => '正在安装…',
-            _Stage.done => '已打开安装界面',
-            _Stage.idle => _error == null ? '立即更新' : '重试',
+            _Stage.done => '已下载',
+            _Stage.idle => _error == null ? '下载并安装' : '重试',
           },
           style: AppText.trackTitle.copyWith(
             fontSize: 14.5,

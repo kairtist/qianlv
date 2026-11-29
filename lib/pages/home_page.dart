@@ -10,6 +10,7 @@ import '../utils/format.dart';
 import '../widgets/gradient_button.dart';
 import '../widgets/mini_player.dart';
 import '../widgets/playlist_picker.dart';
+import '../widgets/rename_dialog.dart';
 import '../widgets/track_tile.dart';
 import 'search_page.dart';
 import 'settings_page.dart';
@@ -133,9 +134,7 @@ class _HomePageState extends State<HomePage> {
                 ),
               ],
             ),
-            bottomNavigationBar: _selecting
-                ? _batchBar(scope)
-                : const MiniPlayer(),
+            bottomNavigationBar: const MiniPlayer(),
           ),
         );
       },
@@ -342,11 +341,16 @@ class _HomePageState extends State<HomePage> {
           scope.player.playTrack(track, from: list);
         }
       },
-      // 长按直接给菜单，比先猜「长按是多选」更符合直觉；多选做成菜单里的一项
+      // 长按就是多选，只做这一件事；具体动作收进三点菜单
       onLongPress: () {
         if (_selecting) return;
         HapticFeedback.mediumImpact();
-        _showTrackSheet(scope, track);
+        setState(() {
+          _selecting = true;
+          _selected
+            ..clear()
+            ..add(track.id);
+        });
       },
       onMore: _selecting ? null : () => _showTrackSheet(scope, track),
     );
@@ -644,107 +648,148 @@ class _HomePageState extends State<HomePage> {
               style: TextStyle(color: AppColors.accent),
             ),
           ),
+          // 批量动作统一收在这颗三点里，底部不再放一条操作栏
+          IconButton(
+            icon: const Icon(Icons.more_vert_rounded),
+            color: AppColors.textSecondary,
+            onPressed: _selected.isEmpty
+                ? null
+                : () => _showBatchSheet(scope),
+          ),
         ],
       ),
     );
   }
 
-  Widget _batchBar(AppScope scope) {
+  /// 多选模式的三点菜单。重命名是单曲动作，批量下置灰不给用。
+  void _showBatchSheet(AppScope scope) {
     final ids = _selected.toList();
-    final cachedCount = ids
+    final cached = ids
         .map(scope.library.byId)
         .whereType<Track>()
         .where((t) => t.isCached)
-        .length;
+        .toList();
+    final notCached = ids.length - cached.length;
 
-    return Container(
-      padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        border: Border(top: BorderSide(color: AppColors.line, width: 1)),
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: AppColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
       ),
-      child: SafeArea(
-        top: false,
-        child: Row(
-          children: <Widget>[
-            _batchAction(
-              icon: Icons.playlist_add_rounded,
-              label: '收藏',
-              enabled: ids.isNotEmpty,
-              onTap: () => showPlaylistPicker(context, trackIds: ids),
-            ),
-            _batchAction(
-              icon: Icons.delete_sweep_rounded,
-              label: cachedCount > 0 ? '删缓存 $cachedCount' : '删缓存',
-              enabled: cachedCount > 0,
-              onTap: () => _batchDeleteCache(scope, ids),
-            ),
-            _batchAction(
-              icon: Icons.playlist_remove_rounded,
-              label: '移出',
-              enabled: ids.isNotEmpty,
-              onTap: () => _batchRemove(scope, ids),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+      builder: (sheetContext) {
+        Widget item({
+          required IconData icon,
+          required String title,
+          String? sub,
+          bool enabled = true,
+          Color? color,
+          VoidCallback? onTap,
+        }) {
+          final c = enabled
+              ? (color ?? AppColors.textPrimary)
+              : AppColors.textSecondary.withValues(alpha: 0.35);
+          return ListTile(
+            leading: Icon(icon, color: c),
+            title: Text(title, style: AppText.trackTitle.copyWith(color: c)),
+            subtitle: sub == null ? null : Text(sub, style: AppText.caption),
+            onTap: enabled
+                ? () {
+                    Navigator.pop(sheetContext);
+                    onTap?.call();
+                  }
+                : null,
+          );
+        }
 
-  Widget _batchAction({
-    required IconData icon,
-    required String label,
-    required bool enabled,
-    required VoidCallback onTap,
-  }) {
-    final color = enabled
-        ? AppColors.textPrimary
-        : AppColors.textSecondary.withValues(alpha: 0.4);
-    return Expanded(
-      child: InkWell(
-        borderRadius: BorderRadius.circular(14),
-        onTap: enabled ? onTap : null,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 10),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              Icon(icon, size: 21, color: color),
-              const SizedBox(height: 5),
-              Text(
-                label,
-                style: AppText.caption.copyWith(color: color, fontSize: 11),
-              ),
-            ],
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                const SheetHandle(),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 2, 20, 12),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      '已选 ${ids.length} 首',
+                      style: AppText.sectionTitle,
+                    ),
+                  ),
+                ),
+                Container(height: 1, color: AppColors.line),
+                item(
+                  icon: Icons.playlist_add_rounded,
+                  title: '收藏到歌单',
+                  onTap: () => showPlaylistPicker(context, trackIds: ids),
+                ),
+                item(
+                  icon: Icons.download_rounded,
+                  title: notCached > 0 ? '缓存 $notCached 首' : '缓存',
+                  sub: notCached > 0 ? '已缓存的会自动跳过' : '选中的都已缓存',
+                  enabled: notCached > 0,
+                  onTap: () => _batchCache(scope, ids),
+                ),
+                item(
+                  icon: Icons.delete_sweep_rounded,
+                  title: cached.isNotEmpty
+                      ? '删除 ${cached.length} 首的缓存'
+                      : '删除缓存',
+                  sub: cached.isNotEmpty ? '只删文件，歌还留在库里' : '选中的没有已缓存的',
+                  enabled: cached.isNotEmpty,
+                  onTap: () => _batchDeleteCache(scope, cached),
+                ),
+                item(
+                  icon: Icons.playlist_remove_rounded,
+                  title: '从音频库移出',
+                  sub: '可勾选是否同时删掉音频文件',
+                  onTap: () => _batchRemove(scope, ids),
+                ),
+                Container(height: 1, color: AppColors.line),
+                item(
+                  icon: Icons.edit_rounded,
+                  title: '重命名',
+                  sub: '一次只能改一首，先退出多选再点条目的三点',
+                  enabled: false,
+                ),
+              ],
+            ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 
-  Future<void> _batchDeleteCache(AppScope scope, List<String> ids) async {
-    var count = 0;
+  Future<void> _batchCache(AppScope scope, List<String> ids) async {
+    var queued = 0;
     for (final id in ids) {
       final track = scope.library.byId(id);
-      if (track == null || !track.isCached) continue;
-      await scope.downloads.deleteFile(track);
-      count++;
+      if (track == null || track.isCached) continue;
+      await scope.downloads.enqueue(track);
+      queued++;
     }
     if (!mounted) return;
     _exitSelect();
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text('已删除 $count 首的缓存')));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(queued > 0 ? '已加入队列，正在缓存 $queued 首' : '选中的都已缓存'),
+      ),
+    );
   }
 
-  Future<void> _batchRemove(AppScope scope, List<String> ids) async {
+  Future<void> _batchDeleteCache(AppScope scope, List<Track> cached) async {
+    final total = cached.fold<int>(0, (sum, t) => sum + t.fileSize);
     final ok = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         backgroundColor: AppColors.surfaceHigh,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
-        title: Text('移出音频库？', style: AppText.sectionTitle),
+        title: Text('删除缓存？', style: AppText.sectionTitle),
         content: Text(
-          '${ids.length} 首会从音频库和所有歌单里移除，本地缓存文件保留。',
+          '${cached.length} 首的音频文件（共 ${formatBytes(total)}）会从手机里删掉，'
+          '歌还留在音频库里，想听可以重新缓存。',
           style: AppText.caption.copyWith(height: 1.6),
         ),
         actions: <Widget>[
@@ -754,13 +799,99 @@ class _HomePageState extends State<HomePage> {
           ),
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, true),
-            child: Text('移出', style: TextStyle(color: AppColors.accent)),
+            child: Text('删除', style: TextStyle(color: const Color(0xFFFF6B6B))),
           ),
         ],
       ),
     );
     if (ok != true) return;
+    for (final track in cached) {
+      await scope.downloads.deleteFile(track);
+    }
+    if (!mounted) return;
+    _exitSelect();
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text('已删除 ${cached.length} 首的缓存')));
+  }
+
+  Future<void> _batchRemove(AppScope scope, List<String> ids) async {
+    final cached = ids
+        .map(scope.library.byId)
+        .whereType<Track>()
+        .where((t) => t.isCached)
+        .toList();
+    final total = cached.fold<int>(0, (sum, t) => sum + t.fileSize);
+    var deleteFile = false;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) => AlertDialog(
+          backgroundColor: AppColors.surfaceHigh,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+          title: Text('从音频库移出？', style: AppText.sectionTitle),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Text(
+                '${ids.length} 首会从音频库和所有歌单里移除。',
+                style: AppText.caption.copyWith(height: 1.6),
+              ),
+              if (cached.isNotEmpty) ...<Widget>[
+                const SizedBox(height: 12),
+                InkWell(
+                  borderRadius: BorderRadius.circular(8),
+                  onTap: () => setDialogState(() => deleteFile = !deleteFile),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: Row(
+                      children: <Widget>[
+                        SizedBox(
+                          width: 24,
+                          height: 24,
+                          child: Checkbox(
+                            value: deleteFile,
+                            activeColor: AppColors.accent,
+                            side: BorderSide(color: AppColors.line, width: 1.4),
+                            materialTapTargetSize:
+                                MaterialTapTargetSize.shrinkWrap,
+                            onChanged: (v) =>
+                                setDialogState(() => deleteFile = v ?? false),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            '同时删除音频文件（${formatBytes(total)}）',
+                            style: AppText.caption,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('取消'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: Text('移出', style: TextStyle(color: AppColors.accent)),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (ok != true) return;
     for (final id in ids) {
+      final track = scope.library.byId(id);
+      if (deleteFile && track != null && track.isCached) {
+        await scope.downloads.deleteFile(track);
+      }
       await scope.library.remove(id);
       await scope.playlists.purgeTrack(id);
       scope.player.removeFromQueue(id);
@@ -769,6 +900,25 @@ class _HomePageState extends State<HomePage> {
     _exitSelect();
     ScaffoldMessenger.of(context)
         .showSnackBar(SnackBar(content: Text('已移出 ${ids.length} 首')));
+  }
+
+  /// 改一首的名字。改完把播放器里持有的那份也换掉，不然界面显示的还是旧名。
+  Future<void> _renameTrack(AppScope scope, Track track) async {
+    final value = await showRenameDialog(context, track);
+    if (value == null || !mounted) return;
+    final fresh = scope.library.byId(track.id);
+    if (fresh == null) return;
+    fresh.rename(value);
+    await scope.library.put(fresh);
+    scope.player.replaceCurrent(fresh);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          value.isEmpty ? '已恢复自动名字' : '已改名为「${fresh.displayTitle}」',
+        ),
+      ),
+    );
   }
 
   // ---------- 空状态 ----------
@@ -844,7 +994,7 @@ class _HomePageState extends State<HomePage> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: <Widget>[
                       Text(
-                        track.title,
+                        track.displayTitle,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: AppText.sectionTitle,
@@ -873,6 +1023,21 @@ class _HomePageState extends State<HomePage> {
                 ),
                 ListTile(
                   leading: Icon(
+                    Icons.edit_rounded,
+                    color: AppColors.textPrimary,
+                  ),
+                  title: Text('重命名', style: AppText.trackTitle),
+                  subtitle: Text(
+                    '只改这首歌的名字，不影响 B 站',
+                    style: AppText.caption,
+                  ),
+                  onTap: () {
+                    Navigator.pop(sheetContext);
+                    _renameTrack(scope, track);
+                  },
+                ),
+                ListTile(
+                  leading: Icon(
                     track.isCached
                         ? Icons.delete_outline_rounded
                         : Icons.download_rounded,
@@ -889,7 +1054,37 @@ class _HomePageState extends State<HomePage> {
                   onTap: () async {
                     Navigator.pop(sheetContext);
                     if (track.isCached) {
-                      await scope.downloads.deleteFile(track);
+                      final ok = await showDialog<bool>(
+                        context: context,
+                        builder: (dialogContext) => AlertDialog(
+                          backgroundColor: AppColors.surfaceHigh,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(22),
+                          ),
+                          title: Text('删除缓存？', style: AppText.sectionTitle),
+                          content: Text(
+                            '「${track.displayTitle}」的音频文件（${formatBytes(track.fileSize)}）'
+                            '会从手机里删掉，歌还留在音频库里。',
+                            style: AppText.caption.copyWith(height: 1.6),
+                          ),
+                          actions: <Widget>[
+                            TextButton(
+                              onPressed: () => Navigator.pop(dialogContext, false),
+                              child: const Text('取消'),
+                            ),
+                            TextButton(
+                              onPressed: () => Navigator.pop(dialogContext, true),
+                              child: Text(
+                                '删除',
+                                style: TextStyle(
+                                  color: const Color(0xFFFF6B6B),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                      if (ok == true) await scope.downloads.deleteFile(track);
                     } else {
                       await scope.downloads.enqueue(track);
                     }
@@ -909,21 +1104,6 @@ class _HomePageState extends State<HomePage> {
                     },
                   ),
                 ],
-                ListTile(
-                  leading: Icon(
-                    Icons.checklist_rounded,
-                    color: AppColors.textPrimary,
-                  ),
-                  title: Text('多选', style: AppText.trackTitle),
-                  subtitle: Text('批量加歌单、批量移除', style: AppText.caption),
-                  onTap: () {
-                    Navigator.pop(sheetContext);
-                    setState(() {
-                      _selecting = true;
-                      _selected.add(track.id);
-                    });
-                  },
-                ),
                 ListTile(
                   leading: Icon(
                     Icons.playlist_remove_rounded,
@@ -960,7 +1140,7 @@ class _HomePageState extends State<HomePage> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
               Text(
-                track.title,
+                track.displayTitle,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: AppText.caption.copyWith(

@@ -86,23 +86,33 @@ class TrackTile extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: <Widget>[
-                      Text(
-                        track.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppText.trackTitle.copyWith(
-                          fontSize: compact ? 14 : 15,
-                          color: isCurrent
-                              ? AppColors.accent
-                              : AppColors.textPrimary,
-                        ),
+                      Row(
+                        children: <Widget>[
+                          if (track.isMultiPart) ...<Widget>[
+                            _partBadge(),
+                            const SizedBox(width: 6),
+                          ],
+                          Expanded(
+                            child: Text(
+                              track.displayTitle,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppText.trackTitle.copyWith(
+                                fontSize: compact ? 14 : 15,
+                                color: isCurrent
+                                    ? AppColors.accent
+                                    : AppColors.textPrimary,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                       const SizedBox(height: 4),
                       Row(
                         children: <Widget>[
                           Flexible(
                             child: Text(
-                              track.author,
+                              track.displaySubtitle,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: AppText.caption,
@@ -167,6 +177,24 @@ class TrackTile extends StatelessWidget {
               ],
             ),
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget _partBadge() {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+      decoration: BoxDecoration(
+        color: AppColors.accent.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(5),
+      ),
+      child: Text(
+        'P${track.partIndex}',
+        style: TextStyle(
+          fontSize: 10.5,
+          fontWeight: FontWeight.w600,
+          color: AppColors.accent,
         ),
       ),
     );

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- FileProvider 能对外暴露的目录。只开到缓存目录：下载好的 apk 落在
+     getCacheDir()/update/ 下，其它数据（音频、歌单）不在这条路径上 -->
+<paths>
+    <cache-path name="cache" path="." />
+</paths>

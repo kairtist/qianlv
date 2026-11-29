@@ -2,7 +2,9 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../app.dart';
+import '../app_info.dart';
 import '../data/app_settings.dart';
+import '../data/update_checker.dart';
 import '../theme.dart';
 import '../utils/exporter.dart';
 import '../utils/notification_permission.dart';
@@ -10,6 +12,7 @@ import '../utils/format.dart';
 import '../utils/navigation.dart';
 import '../widgets/fav_import_sheet.dart';
 import '../widgets/quality_sheet.dart';
+import '../widgets/update_sheet.dart';
 import 'about_page.dart';
 import 'login_page.dart';
 
@@ -31,6 +34,7 @@ class SettingsView extends StatelessWidget {
         scope.library,
         scope.playlists,
         scope.auth,
+        scope.updates,
       ]),
       builder: (context, _) {
         final bytes = scope.downloads.cachedBytes;
@@ -217,12 +221,32 @@ class SettingsView extends StatelessWidget {
             const _GroupLabel('关于'),
             _Group(
               children: <Widget>[
-                const _Row(title: '版本', value: AboutPage.appVersion),
+                _Row(
+                  title: '版本',
+                  value: AppInfo.version,
+                ),
+                const _Hairline(),
+                _Row(
+                  title: '检查更新',
+                  sub: scope.updates.hasUpdate
+                      ? '新版本可以直接在这里下载安装'
+                      : '有新版本时会直接下载安装包，不用开浏览器',
+                  value: _updateValue(scope.updates),
+                  valueColor: scope.updates.hasUpdate ? AppColors.accent : null,
+                  onTap: () => _checkForUpdate(context, scope),
+                ),
                 const _Hairline(),
                 _Row(
                   title: '关于软件',
                   sub: '用途、数据存放位置、免责说明',
                   onTap: () => openPage(context, const AboutPage()),
+                ),
+                const _Hairline(),
+                _SwitchRow(
+                  title: '自动检查更新',
+                  sub: '启动时问一次 GitHub 有没有新版，24 小时最多一次',
+                  value: s.autoCheckUpdate,
+                  onChanged: s.setAutoCheckUpdate,
                 ),
               ],
             ),
@@ -230,6 +254,39 @@ class SettingsView extends StatelessWidget {
           ],
         );
       },
+    );
+  }
+
+  /// 检查更新那一行右侧的状态文字
+  String _updateValue(UpdateChecker updates) {
+    if (updates.checking) return '检查中…';
+    if (updates.hasUpdate) return '有新版本 ${updates.latest}';
+    if (updates.failed) return '没连上';
+    return '已是最新';
+  }
+
+  Future<void> _checkForUpdate(BuildContext context, AppScope scope) async {
+    final updates = scope.updates;
+    await updates.check();
+    if (!context.mounted) return;
+
+    if (updates.hasUpdate) {
+      await showUpdateSheet(
+        context,
+        checker: updates,
+        downloader: scope.updateDownloader,
+      );
+      return;
+    }
+
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(updates.failed ? '连不上 GitHub，换个网络再试一次' : '已经是最新的啦'),
+        behavior: SnackBarBehavior.floating,
+        duration: const Duration(seconds: 2),
+      ),
     );
   }
 
@@ -329,6 +386,7 @@ class _Hairline extends StatelessWidget {
 class _Row extends StatelessWidget {
   final String title;
   final String? value;
+  final Color? valueColor;
   final String? sub;
   final Color? subColor;
   final bool danger;
@@ -338,6 +396,7 @@ class _Row extends StatelessWidget {
   const _Row({
     required this.title,
     this.value,
+    this.valueColor,
     this.sub,
     this.subColor,
     this.danger = false,
@@ -373,7 +432,8 @@ class _Row extends StatelessWidget {
             Text(
               value!,
               style: AppText.caption.copyWith(
-                color: AppColors.textPrimary.withValues(alpha: 0.8),
+                color: valueColor ??
+                    AppColors.textPrimary.withValues(alpha: 0.8),
                 fontSize: 13,
               ),
             ),

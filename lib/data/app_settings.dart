@@ -245,4 +245,43 @@ class AppSettings extends ChangeNotifier {
     await _box.put('resumeLast', value);
     notifyListeners();
   }
+
+  // ---------- 免责声明 ----------
+
+  /// 首次启动的「开始之前」是否点过「知道了」。
+  /// 只有 true 才进主界面，没同意就一直是那一页。
+  bool get disclaimerAccepted =>
+      _box.get('disclaimerAccepted') as bool? ?? false;
+
+  Future<void> acceptDisclaimer() async {
+    await _box.put('disclaimerAccepted', true);
+    notifyListeners();
+  }
+
+  // ---------- 更新检查 ----------
+
+  /// 是否允许启动时自动查新版。关掉之后只有手动点才联网
+  bool get autoCheckUpdate => _box.get('autoCheckUpdate') as bool? ?? true;
+
+  Future<void> setAutoCheckUpdate(bool value) async {
+    await _box.put('autoCheckUpdate', value);
+    notifyListeners();
+  }
+
+  String? get latestVersion {
+    final raw = _box.get('latestVersion');
+    return raw is String && raw.isNotEmpty ? raw : null;
+  }
+
+  DateTime? get updateCheckedAt {
+    final ms = (_box.get('updateCheckedAt') as num?)?.toInt() ?? 0;
+    return ms <= 0 ? null : DateTime.fromMillisecondsSinceEpoch(ms);
+  }
+
+  /// 记一次检查结果。[version] 为 null 表示这次失败了，那就保留上一次
+  /// 查到的版本号，只更新检查时间——总比把已知的新版号抹掉强。
+  Future<void> saveUpdateCheck(String? version) async {
+    if (version != null) await _box.put('latestVersion', version);
+    await _box.put('updateCheckedAt', DateTime.now().millisecondsSinceEpoch);
+  }
 }

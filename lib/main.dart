@@ -12,6 +12,8 @@ import 'data/auth_store.dart';
 import 'data/download_manager.dart';
 import 'data/library_store.dart';
 import 'data/playlist_store.dart';
+import 'data/update_checker.dart';
+import 'data/update_downloader.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -39,6 +41,9 @@ Future<void> main() async {
   );
   await downloads.init();
   downloads.maxConcurrent = settings.concurrency;
+
+  final updates = UpdateChecker(settings);
+  final updateDownloader = UpdateDownloader();
 
   final player = PlayerEngine(downloads: downloads)
     ..setAutoNext(true)
@@ -135,6 +140,14 @@ Future<void> main() async {
       auth: auth,
       downloads: downloads,
       player: player,
+      updates: updates,
+      updateDownloader: updateDownloader,
     ),
+  );
+
+  // 首屏出来之后再查新版：冷启动本来就要解码封面、恢复播放队列，
+  // 再抢带宽会更慢。查不到就静默失败，不打扰人。
+  unawaited(
+    Future<void>.delayed(const Duration(seconds: 4), updates.checkIfDue),
   );
 }

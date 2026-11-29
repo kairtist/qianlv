@@ -6,6 +6,8 @@
 
 > 仅供个人学习与技术研究使用，本项目**不提供任何内容分发**。
 > 音频版权归原视频作者与哔哩哔哩所有，请勿传播、转载或用于商业用途。
+>
+> 权利人如认为本项目侵犯其合法权益，可通过 [Issues](../../issues) 联系处理。
 
 ## 有什么
 
@@ -18,6 +20,9 @@
 - 音频库本身就是歌单：一首歌可以同时属于多个歌单，按住手柄拖拽排序
 - 已缓存的歌可以导出：原样复制 M4A，或转成 MP3（内置 LAME 编码器）
 - 六套强调色、明暗双主题、深色下可开 OLED 纯黑、详情页虚化背景
+- 首次启动有免责说明，点过「知道了」才进主界面
+- 设置里能检查更新，有新版本直接在应用内下载并调起安装，不跳浏览器
+- 下载会自动在直连和三个镜像里挑一个快的，卡住就换下家
 
 ## 装
 
@@ -46,6 +51,22 @@ flutter build apk --release
 环境：Flutter 3.50.1 / JDK 17 / Android SDK 36 / NDK 28.2.13676358。
 
 MP3 导出走 NDK + CMake，LAME 3.100 的源码在 `android/app/src/main/cpp/lame/`，已经打过补丁（补了 `STDC_HEADERS` 等宏和 `vector/` 目录）。
+
+## 国内下载慢
+
+直连 GitHub 的 release 附件经常只有几十 KB/s，甚至中途断流。把镜像前缀
+拼在原链接前面就能加速，三个站任选（公益服务，失效就换下一个）：
+
+```
+https://ghfast.top/https://github.com/kairtist/qianlv/releases/download/v1.3.9/qianlv-v1.3.9.apk
+https://gh-proxy.com/https://github.com/kairtist/qianlv/releases/download/v1.3.9/qianlv-v1.3.9.apk
+https://ghproxy.net/https://github.com/kairtist/qianlv/releases/download/v1.3.9/qianlv-v1.3.9.apk
+```
+
+应用内的「检查更新」已经内置了这三个前缀，不需要手动拼。
+
+> 这类代理站只适合下载公开文件。**不要在上面登录 GitHub 账号，
+> 也不要把 token 拼进代理地址**——代理能看到完整 URL。
 
 ### 关于签名
 
@@ -121,7 +142,10 @@ lib/
 要改的地方有两处，必须一起改，否则设置页显示的版本和安装包对不上：
 
 - `pubspec.yaml` 的 `version:`
-- `lib/pages/about_page.dart` 的 `appVersion`
+- `lib/app_info.dart` 的 `version`
+
+`app_info.dart` 是版本号、仓库地址、署名唯一的出处，关于页、更新检查、
+设置页都从那里读，不要在各页面里另写一份。
 
 ## 作者
 

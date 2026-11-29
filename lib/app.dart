@@ -7,6 +7,9 @@ import 'data/auth_store.dart';
 import 'data/download_manager.dart';
 import 'data/library_store.dart';
 import 'data/playlist_store.dart';
+import 'data/update_checker.dart';
+import 'data/update_downloader.dart';
+import 'pages/disclaimer_page.dart';
 import 'pages/home_page.dart';
 import 'theme.dart';
 
@@ -20,6 +23,8 @@ class AppScope extends InheritedWidget {
   final AuthStore auth;
   final DownloadManager downloads;
   final PlayerEngine player;
+  final UpdateChecker updates;
+  final UpdateDownloader updateDownloader;
 
   const AppScope({
     super.key,
@@ -30,6 +35,8 @@ class AppScope extends InheritedWidget {
     required this.auth,
     required this.downloads,
     required this.player,
+    required this.updates,
+    required this.updateDownloader,
     required super.child,
   });
 
@@ -51,6 +58,8 @@ class BiliEchoApp extends StatefulWidget {
   final AuthStore auth;
   final DownloadManager downloads;
   final PlayerEngine player;
+  final UpdateChecker updates;
+  final UpdateDownloader updateDownloader;
 
   const BiliEchoApp({
     super.key,
@@ -61,6 +70,8 @@ class BiliEchoApp extends StatefulWidget {
     required this.auth,
     required this.downloads,
     required this.player,
+    required this.updates,
+    required this.updateDownloader,
   });
 
   @override
@@ -106,13 +117,19 @@ class _BiliEchoAppState extends State<BiliEchoApp> with WidgetsBindingObserver {
           auth: widget.auth,
           downloads: widget.downloads,
           player: widget.player,
+          updates: widget.updates,
+          updateDownloader: widget.updateDownloader,
           child: MaterialApp(
             title: '千律',
             debugShowCheckedModeBanner: false,
             theme: theme,
             darkTheme: theme,
             themeMode: ThemeMode.system,
-            home: const HomePage(),
+            // 没点过「知道了」就停在免责页。切 home 靠 settings 通知，
+            // 所以点完那一下会整棵树重建一次，只在首次启动发生。
+            home: widget.settings.disclaimerAccepted
+                ? const HomePage()
+                : const DisclaimerPage(),
           ),
         );
       },

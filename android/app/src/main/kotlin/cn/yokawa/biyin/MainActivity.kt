@@ -13,6 +13,7 @@ import android.os.Build
 import android.provider.DocumentsContract
 import android.provider.Settings
 import androidx.core.app.NotificationCompat
+import androidx.core.content.FileProvider
 import com.ryanheise.audioservice.AudioServiceActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -127,9 +128,78 @@ class MainActivity : AudioServiceActivity() {
                         sendTestNotification()
                         result.success(null)
                     }
+                    // 应用内更新下载完 apk 后，交给系统安装器。
+                    // 注意：这里只负责「调起」，安装确认框永远由系统弹出，
+                    // 用户点取消就什么都没发生，不存在静默安装。
+                    "installApk" -> {
+                        val path = call.argument<String>("path")
+                        if (path.isNullOrBlank()) {
+                            result.error("bad_args", "路径为空", null)
+                        } else {
+                            installApk(path, result)
+                        }
+                    }
+                    // 备用出口：关于页里的仓库地址用它跳浏览器
+                    "openUrl" -> {
+                        val url = call.argument<String>("url")
+                        if (url.isNullOrBlank()) {
+                            result.error("bad_args", "链接为空", null)
+                        } else {
+                            try {
+                                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                                result.success(null)
+                            } catch (e: Exception) {
+                                result.error("no_browser", e.message, null)
+                            }
+                        }
+                    }
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    /**
+     * 调起系统安装器。
+     *
+     * Android 8 起需要用户在系统里单独允许「安装未知应用」，没给就跳过去让他开，
+     * 开了回来再点一次。Android 7 起传 file:// 会直接崩，必须走 FileProvider。
+     */
+    private fun installApk(path: String, result: MethodChannel.Result) {
+        val file = File(path)
+        if (!file.exists() || file.length() <= 0L) {
+            result.error("missing_apk", "安装包不存在，重新下载一次试试", null)
+            return
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            !packageManager.canRequestPackageInstalls()
+        ) {
+            try {
+                startActivity(
+                    Intent(
+                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:$packageName"),
+                    ),
+                )
+                result.error("need_permission", "请在设置里允许千律安装应用，然后回来再点一次", null)
+            } catch (e: Exception) {
+                result.error("no_settings", "打不开安装权限设置页", null)
+            }
+            return
+        }
+
+        try {
+            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(intent)
+            result.success(null)
+        } catch (e: Exception) {
+            result.error("install_failed", e.message ?: "调起安装器失败", null)
+        }
     }
 
     private fun notificationStatus(): String {

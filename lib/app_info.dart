@@ -8,7 +8,7 @@ class AppInfo {
   static const String name = '千律';
 
   /// 发版时和 pubspec.yaml 的 version 一起改
-  static const String version = '1.4.5';
+  static const String version = '1.4.6';
 
   /// GitHub 仓库，owner/repo 格式
   static const String repo = 'kairtist/qianlv';

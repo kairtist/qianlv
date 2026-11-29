@@ -1,4 +1,5 @@
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../app.dart';
@@ -248,12 +249,54 @@ class SettingsView extends StatelessWidget {
                   value: s.autoCheckUpdate,
                   onChanged: s.setAutoCheckUpdate,
                 ),
+                const _Hairline(),
+                _Row(
+                  title: '通知诊断',
+                  sub: '播放时通知不对的话，点这里把状态读出来',
+                  onTap: () => _showDiag(context),
+                ),
               ],
             ),
             const SizedBox(height: 20),
           ],
         );
       },
+    );
+  }
+
+  /// 把原生侧的诊断结果念出来。机型差异没法远程调试，
+  /// 只能靠用户把这段文字贴回来。
+  Future<void> _showDiag(BuildContext context) async {
+    final text = await NotificationPermission.diagnose();
+    if (!context.mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('通知诊断'),
+        content: SingleChildScrollView(
+          child: SelectableText(
+            text,
+            style: const TextStyle(fontSize: 12.5, height: 1.6),
+          ),
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => NotificationPermission.sendPlainTest(),
+            child: const Text('发测试通知'),
+          ),
+          TextButton(
+            onPressed: () {
+              Clipboard.setData(ClipboardData(text: text));
+              Navigator.pop(ctx);
+            },
+            child: const Text('复制'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('知道了'),
+          ),
+        ],
+      ),
     );
   }
 

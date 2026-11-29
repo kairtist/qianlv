@@ -179,5 +179,7 @@ https://ghproxy.net/https://github.com/kairtist/qianlv/releases/latest/download/
 
 <p align="center">
   <br>
+  <sub style="letter-spacing:4px;font-size:13px">一 律 千 篇　一 曲 万 年</sub>
+  <br><br>
   <sub>凯尔希の透明饭盒 · 今天也要快乐的听歌 (♡>ω<)/♥</sub>
 </p>

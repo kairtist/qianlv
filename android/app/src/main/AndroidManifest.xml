@@ -7,6 +7,10 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <!-- 下载新版时用前台服务挂着通知，Android 14+ 要单独声明 dataSync -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <!-- 下载完成时把安装界面直接浮上来（后台启动 Activity 受限时的兜底） -->
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <!-- Android 13+ 通知栏控制 -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- 应用内下载新版 apk 后调起系统安装器。仅此一个用途，
@@ -62,6 +66,14 @@
                 <action android:name="android.intent.action.MEDIA_BUTTON" />
             </intent-filter>
         </receiver>
+
+        <!-- 下载更新时的进度通知。下载本身在 Dart 侧，这里只挂前台服务
+             把进度画出来，用户关掉界面后它还在 -->
+        <service
+            android:name=".UpdateService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync"
+            tools:targetApi="29" />
 
         <!-- 把下载好的 apk 交给自己安装：Android 7 起必须走 FileProvider，
              直接传 file:// 会抛 FileUriExposedException -->

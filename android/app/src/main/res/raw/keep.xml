@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  这几个图标是给通知栏播放按钮用的，名字是通过字符串交给 audio_service
+  再反射查找的，静态分析看不见引用，构建时会被当成没用的资源删掉。
+  删掉之后按钮图标号变成 0，EMUI 见到 0 就直接不画按钮。
+-->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@drawable/ic_media_play,@drawable/ic_media_pause,@drawable/ic_media_prev,@drawable/ic_media_next" />

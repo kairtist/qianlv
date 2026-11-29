@@ -6,6 +6,7 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.ClipData
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -63,6 +64,14 @@ class MainActivity : AudioServiceActivity() {
         private var pendingAction: String? = null
         private var pendingApkPath: String? = null
 
+        /// 静态版 toast。UpdateService 那边调不起实例方法。
+        fun toast(context: Context, text: String) {
+            try {
+                Toast.makeText(context.applicationContext, text, Toast.LENGTH_LONG).show()
+            } catch (_: Exception) {
+            }
+        }
+
         fun sendToDart(method: String) {
             try {
                 dartChannel?.invokeMethod(method, null)
@@ -79,24 +88,48 @@ class MainActivity : AudioServiceActivity() {
         fun launchInstaller(context: Context, path: String): String? {
             val file = File(path)
             if (!file.exists() || file.length() <= 0L) {
-                return "安装包不存在，重新下载一次试试"
+                return "安装包不在了，重新下一遍吧"
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
                 !context.packageManager.canRequestPackageInstalls()
             ) {
                 return "请在系统设置里允许千律安装应用"
             }
-            return try {
-                val uri = FileProvider.getUriForFile(
+
+            val uri = try {
+                FileProvider.getUriForFile(
                     context,
                     "${context.packageName}.fileprovider",
                     file,
                 )
-                val intent = Intent(Intent.ACTION_VIEW).apply {
-                    setDataAndType(uri, "application/vnd.android.package-archive")
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
+            } catch (e: Exception) {
+                return "安装包没能交给系统：${e.message}"
+            }
+
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                // 有些 ROM（荣耀、鸿蒙那几家）只认 clipData 里的授权，
+                // 光给 FLAG_GRANT_READ_URI_PERMISSION 不顶用：安装器起来了，
+                // 但读不出文件，界面直接闪退——表现就是「点了没反应」。
+                clipData = ClipData.newRawUri("", uri)
+            }
+
+            val resolved = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                context.packageManager.resolveActivity(
+                    intent,
+                    PackageManager.ResolveInfoFlags.of(0),
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                context.packageManager.resolveActivity(intent, 0)
+            }
+            if (resolved == null) {
+                return "系统里没有可用的安装器，去设置里关掉纯净模式再试"
+            }
+
+            return try {
                 context.startActivity(intent)
                 null
             } catch (e: Exception) {
@@ -122,7 +155,7 @@ class MainActivity : AudioServiceActivity() {
         val apk = pendingApkPath
         if (!apk.isNullOrBlank()) {
             pendingApkPath = null
-            launchInstaller(this, apk)
+            launchInstaller(this, apk)?.let { toast(it) }
         }
     }
 
@@ -149,7 +182,7 @@ class MainActivity : AudioServiceActivity() {
         if (!apk.isNullOrBlank()) {
             intent.removeExtra("installApkPath")
             if (isForeground) {
-                launchInstaller(this, apk)
+                launchInstaller(this, apk)?.let { toast(it) }
             } else {
                 pendingApkPath = apk
             }

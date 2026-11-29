@@ -29,10 +29,11 @@ class GradientButton extends StatelessWidget {
         gradient: kAccentGradient,
         borderRadius: BorderRadius.circular(999),
         boxShadow: <BoxShadow>[
+          // 辉光只是让按钮和背景有个柔和的衔接，太亮就成霓虹灯了
           BoxShadow(
-            color: AppColors.accent.withValues(alpha: 0.28),
-            blurRadius: 22,
-            offset: const Offset(0, 8),
+            color: AppColors.accent.withValues(alpha: 0.10),
+            blurRadius: 12,
+            offset: const Offset(0, 4),
           ),
         ],
       ),

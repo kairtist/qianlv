@@ -10,14 +10,19 @@ import '../utils/browser.dart';
 ///
 /// 挡在主界面前面，点「知道了」才写入设置。只有「不同意」和「知道了」，
 /// 没有关闭按钮——不同意就是退出，这个语义才立得住。
+///
+/// [readOnly] 为 true 时它只当「条款全文」用：由引导页的书名号打开，
+/// 不碰设置，底部只留一个「关闭」。
 class DisclaimerPage extends StatelessWidget {
-  const DisclaimerPage({super.key});
+  const DisclaimerPage({super.key, this.readOnly = false});
+
+  final bool readOnly;
 
   @override
   Widget build(BuildContext context) {
     return PopScope(
-      // 返回键在这里不接受：不然会退到一个空白的根页面
-      canPop: false,
+      // 作为全文页时，返回就是关掉它，没什么不能退的
+      canPop: readOnly,
       child: Scaffold(
         backgroundColor: AppColors.bg,
         body: SafeArea(
@@ -80,24 +85,31 @@ class DisclaimerPage extends StatelessWidget {
               ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(28, 8, 28, 20),
-                child: Row(
-                  children: <Widget>[
-                    Expanded(
-                      child: _Button(
-                        label: '不同意',
-                        onTap: () => SystemNavigator.pop(),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: _Button(
-                        label: '知道了',
+                child: readOnly
+                    ? _Button(
+                        label: '关闭',
                         primary: true,
-                        onTap: () => AppScope.of(context).settings.acceptDisclaimer(),
+                        onTap: () => Navigator.of(context).maybePop(),
+                      )
+                    : Row(
+                        children: <Widget>[
+                          Expanded(
+                            child: _Button(
+                              label: '不同意',
+                              onTap: () => SystemNavigator.pop(),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: _Button(
+                              label: '知道了',
+                              primary: true,
+                              onTap: () =>
+                                  AppScope.of(context).settings.acceptDisclaimer(),
+                            ),
+                          ),
+                        ],
                       ),
-                    ),
-                  ],
-                ),
               ),
             ],
           ),

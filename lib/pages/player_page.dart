@@ -112,10 +112,18 @@ class _PlayerPageState extends State<PlayerPage>
     _closing = true;
     if (_heroOn) {
       setState(() => _heroOn = false);
-      await WidgetsBinding.instance.endOfFrame;
+      // 等这一帧画完，让 Hero 先从树上摘掉。
+      // 超时只是兜底：万一这一帧没被调度，也不能把页面卡在这儿。
+      await WidgetsBinding.instance.endOfFrame.timeout(
+        const Duration(milliseconds: 120),
+        onTimeout: () {},
+      );
     }
     if (!mounted) return;
-    await Navigator.of(context).maybePop();
+    // 这里必须用 pop，不能用 maybePop。
+    // canPop 是 false，maybePop 会被 PopScope 拦下来、回头再调一次本方法，
+    // 而那时 _closing 已经是 true，直接 return —— 页面就永远关不掉了。
+    Navigator.of(context).pop();
     _closing = false;
   }
 
@@ -278,11 +286,13 @@ class _PlayerPageState extends State<PlayerPage>
           if (!mounted) return;
           if (_heroOn) {
             setState(() => _heroOn = false);
-            await WidgetsBinding.instance.endOfFrame;
+            await WidgetsBinding.instance.endOfFrame.timeout(
+              const Duration(milliseconds: 120),
+              onTimeout: () {},
+            );
           }
           if (!mounted) return;
-          final popped = await Navigator.of(context).maybePop();
-          if (mounted && !popped) _dx.value = 0;
+          Navigator.of(context).pop();
         });
   }
 

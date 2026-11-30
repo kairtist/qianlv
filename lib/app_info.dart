@@ -8,7 +8,7 @@ class AppInfo {
   static const String name = '千律';
 
   /// 发版时和 pubspec.yaml 的 version 一起改
-  static const String version = '1.5.7';
+  static const String version = '1.5.8';
 
   /// 引导页的「第几版」。
   ///

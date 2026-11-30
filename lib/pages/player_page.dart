@@ -95,6 +95,30 @@ class _PlayerPageState extends State<PlayerPage>
   Offset _firstTouch = Offset.zero;
   _PanAxis? _axis;
 
+  /// 封面 Hero 是否还开着。
+  ///
+  /// 进的时候要飞，**退出的时候不飞**——返回时整页淡出就够了，
+  /// 再让封面缩回底部卡片会显得啰嗦。所以关页之前先把它摘掉，
+  /// HeroController 就不会在 pop 时再安排一次飞行。
+  bool _heroOn = true;
+  bool _closing = false;
+
+  /// 关页的唯一出口：先收 Hero，等这一帧画完，再真正 pop。
+  ///
+  /// 顺序不能反。反过来的话 Hero 已经开始飞了才被摘掉，
+  /// 飞行的那一层会悬在半空然后突然消失。
+  Future<void> _closePlayer() async {
+    if (_closing) return;
+    _closing = true;
+    if (_heroOn) {
+      setState(() => _heroOn = false);
+      await WidgetsBinding.instance.endOfFrame;
+    }
+    if (!mounted) return;
+    await Navigator.of(context).maybePop();
+    _closing = false;
+  }
+
   @override
   void dispose() {
     _hintTimer?.cancel();
@@ -252,6 +276,11 @@ class _PlayerPageState extends State<PlayerPage>
         )
         .then<void>((_) async {
           if (!mounted) return;
+          if (_heroOn) {
+            setState(() => _heroOn = false);
+            await WidgetsBinding.instance.endOfFrame;
+          }
+          if (!mounted) return;
           final popped = await Navigator.of(context).maybePop();
           if (mounted && !popped) _dx.value = 0;
         });
@@ -331,7 +360,7 @@ class _PlayerPageState extends State<PlayerPage>
             if (_dx.value < -1) {
               _closeComments(MediaQuery.sizeOf(context).width);
             } else {
-              Navigator.of(context).pop();
+              _closePlayer();
             }
           },
           child: Scaffold(
@@ -473,7 +502,7 @@ class _PlayerPageState extends State<PlayerPage>
       );
     }
 
-    Widget cover = _cover(track, hero: reactive);
+    Widget cover = _cover(track, hero: reactive && _heroOn);
     if (reactive) {
       // 封面是唯一不退的，上滑时反而轻轻放大
       cover = AnimatedBuilder(
@@ -622,7 +651,7 @@ class _PlayerPageState extends State<PlayerPage>
       child: Row(
         children: <Widget>[
           IconButton(
-            onPressed: () => Navigator.of(context).maybePop(),
+            onPressed: _closePlayer,
             icon: Icon(
               Icons.keyboard_arrow_down_rounded,
               size: 30,

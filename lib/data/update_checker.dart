@@ -43,6 +43,18 @@ class ReleaseNote {
   }
 }
 
+/// 更新检查用的镜像前缀，`''` 表示直连。
+///
+/// 2026-11 实测：只有 `gh-proxy.com` 肯转发 api.github.com，
+/// 返回的 tag 列表和直连逐条一致。而 `ghfast.top` / `ghproxy.net` 对 api
+/// 一律 403（它们只放行 release 和 raw），所以**不能**复用
+/// `update_downloader.dart` 里那串附件镜像——那三个里有两个对 api 是死的，
+/// 套上去只会白等两轮超时。
+const List<String> kApiPrefixes = <String>[
+  '',
+  'https://gh-proxy.com/',
+];
+
 /// 去 GitHub 问最新版本。
 ///
 /// 现在拉的是 release 列表而不是单个 latest：跨好几个版本更新时，
@@ -117,6 +129,44 @@ class UpdateChecker extends ChangeNotifier {
     await check(silent: true);
   }
 
+  /// 上一次成功的源前缀。同一次运行里先试它，省掉一轮必然的超时。
+  static String _lastGood = '';
+
+  /// 按顺序试各个源，谁先给出一份列表就用谁。
+  ///
+  /// 直连不通是最常见的情况（国内网络下 api.github.com 时好时坏），
+  /// 这时退回镜像。全部不通才返回 null，外层照旧记一次失败。
+  Future<dynamic> _fetchReleases() async {
+    for (final String prefix in _candidates()) {
+      try {
+        final res = await _dio.get<dynamic>(
+          '${prefix}https://api.github.com/repos/${AppInfo.repo}'
+          '/releases?per_page=40',
+          options: Options(
+            headers: <String, dynamic>{'Accept': 'application/vnd.github+json'},
+            receiveTimeout: const Duration(seconds: 8),
+          ),
+        );
+        if (res.data is List) {
+          _lastGood = prefix;
+          return res.data;
+        }
+      } catch (_) {
+        // 这一条不通，换下一条。失败是常态，不往外抛
+      }
+    }
+    return null;
+  }
+
+  List<String> _candidates() {
+    final List<String> list = <String>[...kApiPrefixes];
+    if (_lastGood.isNotEmpty) {
+      list.remove(_lastGood);
+      list.insert(0, _lastGood);
+    }
+    return list;
+  }
+
   /// [silent] 为 true 时不播「检查中」的界面变化，用于启动时的后台检查。
   Future<void> check({bool silent = false}) async {
     if (checking) return;
@@ -126,16 +176,12 @@ class UpdateChecker extends ChangeNotifier {
 
     try {
       // 多拉一些，跨版本更新时能把中间每一条都列出来
-      final res = await _dio.get<dynamic>(
-        'https://api.github.com/repos/${AppInfo.repo}/releases?per_page=40',
-        options: Options(
-          headers: <String, dynamic>{'Accept': 'application/vnd.github+json'},
-        ),
-      );
+      final data = await _fetchReleases();
 
-      final data = res.data;
       if (data is! List) {
         failed = true;
+        // 所有源都没拿到，把记录清掉，免得界面上还挂着上次的成功时间
+        await settings.saveUpdateCheck(null);
       } else {
         final parsed = <ReleaseNote>[];
         String? newest;

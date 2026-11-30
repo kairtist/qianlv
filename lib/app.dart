@@ -9,8 +9,8 @@ import 'data/library_store.dart';
 import 'data/playlist_store.dart';
 import 'data/update_checker.dart';
 import 'data/update_downloader.dart';
-import 'pages/disclaimer_page.dart';
 import 'pages/home_page.dart';
+import 'pages/onboarding_page.dart';
 import 'theme.dart';
 
 /// 全局 Navigator 句柄。
@@ -132,11 +132,12 @@ class _BiliEchoAppState extends State<BiliEchoApp> with WidgetsBindingObserver {
             theme: theme,
             darkTheme: theme,
             themeMode: ThemeMode.system,
-            // 没点过「知道了」就停在免责页。切 home 靠 settings 通知，
-            // 所以点完那一下会整棵树重建一次，只在首次启动发生。
+            // 没点过「同意」就停在引导页。最后一页签完字才进主页，
+            // 所以切 home 靠 settings 通知，整棵树重建一次，只在首次启动发生。
+            // 老用户的 disclaimerAccepted 早就是 true，会直接跳过引导。
             home: widget.settings.disclaimerAccepted
                 ? const HomePage()
-                : const DisclaimerPage(),
+                : const OnboardingPage(),
           ),
         );
       },

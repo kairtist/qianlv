@@ -132,6 +132,17 @@ class _SearchViewState extends State<SearchView>
 
   Future<void> _add(SearchItem item) async {
     final scope = AppScope.of(context);
+    final navigator = Navigator.of(context, rootNavigator: true);
+
+    // 这层遮罩从头到尾只有一个出口。以前只在「多 P」和「出错」两处 pop，
+    // 普通单 P 走成功路径就漏了，遮罩挂着不走，返回键又被 PopScope 挡住。
+    var dialogOpen = true;
+    void closeDialog() {
+      if (!dialogOpen) return;
+      dialogOpen = false;
+      if (navigator.mounted) navigator.pop();
+    }
+
     showDialog<void>(
       context: context,
       barrierDismissible: false,
@@ -172,7 +183,8 @@ class _SearchViewState extends State<SearchView>
       var autoCache = scope.settings.autoCache;
       if (detail.parts.length > 1) {
         if (!mounted) return;
-        Navigator.of(context, rootNavigator: true).pop();
+        // 先让开，选 P 的弹层要压在最上面
+        closeDialog();
         final result = await showPartPicker(
           context,
           detail: detail,
@@ -206,14 +218,15 @@ class _SearchViewState extends State<SearchView>
       );
     } on BiliException catch (e) {
       if (!mounted) return;
-      Navigator.of(context, rootNavigator: true).pop();
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(e.message)));
     } catch (_) {
       if (!mounted) return;
-      Navigator.of(context, rootNavigator: true).pop();
       ScaffoldMessenger.of(context)
           .showSnackBar(const SnackBar(content: Text('解析失败，换一条试试')));
+    } finally {
+      // 不管走哪条路，遮罩都必须下去
+      closeDialog();
     }
   }
 

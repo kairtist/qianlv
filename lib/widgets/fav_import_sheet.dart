@@ -77,8 +77,17 @@ class _FavImportSheetState extends State<_FavImportSheet> {
 
     final scope = AppScope.of(context);
     final messenger = ScaffoldMessenger.of(context);
+    final navigator = Navigator.of(context, rootNavigator: true);
     final progress = ValueNotifier<String>('正在读取收藏夹…');
     var cancelled = false;
+
+    // 和搜索页那层遮罩一个道理：出口只留一个，中途 return 也不会把它挂在栈上
+    var dialogOpen = true;
+    void closeDialog() {
+      if (!dialogOpen) return;
+      dialogOpen = false;
+      if (navigator.mounted) navigator.pop();
+    }
 
     showDialog<void>(
       context: context,
@@ -183,7 +192,7 @@ class _FavImportSheetState extends State<_FavImportSheet> {
         await scope.playlists.remove(playlist.id);
       }
       if (!mounted) return;
-      Navigator.of(context, rootNavigator: true).pop();
+      closeDialog();
       messenger.showSnackBar(
         SnackBar(
           content: Text(
@@ -196,9 +205,10 @@ class _FavImportSheetState extends State<_FavImportSheet> {
       );
     } catch (e) {
       if (!mounted) return;
-      Navigator.of(context, rootNavigator: true).pop();
       messenger.showSnackBar(SnackBar(content: Text('导入失败：${e.toString()}')));
     } finally {
+      // 不管导入成没成、页面还在不在，遮罩都得下去
+      closeDialog();
       progress.dispose();
       if (mounted) setState(() => _busy = false);
     }

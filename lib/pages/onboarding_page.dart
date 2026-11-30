@@ -374,7 +374,7 @@ class _FeaturePageState extends State<_FeaturePage>
     with SingleTickerProviderStateMixin {
   late final AnimationController _enter = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 1200),
+    duration: const Duration(milliseconds: 1450),
   );
 
   @override
@@ -404,11 +404,11 @@ class _FeaturePageState extends State<_FeaturePage>
         mainAxisAlignment: MainAxisAlignment.center,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          _row('搜索', '歌名 · UP 主 · BV 号 · 链接，都能认', -48, 0.00, 0.52),
+          _row('搜索', '歌名 · UP 主 · BV 号 · 链接，都能认', -88, 0.00, 0.50),
           const SizedBox(height: 44),
-          _row('播放', '128k / 192k / 320k / Hi-Res，随你挑', 48, 0.14, 0.66),
+          _row('播放', '128k / 192k / 320k / Hi-Res，随你挑', 88, 0.14, 0.64),
           const SizedBox(height: 44),
-          _row('导出', '支持 m4a 与 mp3 两种格式', -48, 0.28, 0.80),
+          _row('导出', '支持 m4a 与 mp3 两种格式', -88, 0.28, 0.78),
         ],
       ),
     );
@@ -445,7 +445,7 @@ class _FeaturePageState extends State<_FeaturePage>
         // 小字比大字晚一点、从下方浮上来：先喊出来，再低声解释
         _Reveal(
           animation: _enter,
-          dy: 8,
+          dy: 12,
           start: math.min(start + 0.10, 0.9),
           end: math.min(end + 0.12, 1),
           child: Text(

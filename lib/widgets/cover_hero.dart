@@ -76,7 +76,7 @@ class _FlyingCover extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (url.isEmpty) {
-      return const DecoratedBox(
+      return DecoratedBox(
         decoration: BoxDecoration(gradient: kAccentGradient),
       );
     }
@@ -89,7 +89,7 @@ class _FlyingCover extends StatelessWidget {
             'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 '
             '(KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',
       },
-      errorWidget: (context, url, error) => const DecoratedBox(
+      errorWidget: (context, url, error) => DecoratedBox(
         decoration: BoxDecoration(gradient: kAccentGradient),
       ),
     );

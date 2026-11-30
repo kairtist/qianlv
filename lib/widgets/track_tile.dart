@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../models/track.dart';
 import '../theme.dart';
 import 'cover_image.dart';
+import 'eq_bars.dart';
 
 class TrackTile extends StatelessWidget {
   final Track track;
@@ -70,10 +71,11 @@ class TrackTile extends StatelessWidget {
                             borderRadius: BorderRadius.circular(14),
                           ),
                           child: const Center(
-                            child: Icon(
-                              Icons.graphic_eq_rounded,
+                            child: EqBars(
+                              playing: true,
+                              height: 22,
+                              barWidth: 3,
                               color: Colors.white,
-                              size: 24,
                             ),
                           ),
                         ),

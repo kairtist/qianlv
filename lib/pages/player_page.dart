@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:cached_network_image/cached_network_image.dart';
@@ -13,8 +14,10 @@ import '../models/audio_quality.dart';
 import '../models/track.dart';
 import '../theme.dart';
 import '../utils/format.dart';
+import '../widgets/cover_hero.dart';
 import '../widgets/cover_image.dart';
 import '../widgets/rename_dialog.dart';
+import '../widgets/eq_bars.dart';
 import '../widgets/gradient_button.dart';
 import '../widgets/playlist_picker.dart';
 import '../widgets/quality_sheet.dart';
@@ -470,7 +473,7 @@ class _PlayerPageState extends State<PlayerPage>
       );
     }
 
-    Widget cover = _cover(track);
+    Widget cover = _cover(track, hero: reactive);
     if (reactive) {
       // 封面是唯一不退的，上滑时反而轻轻放大
       cover = AnimatedBuilder(
@@ -486,7 +489,12 @@ class _PlayerPageState extends State<PlayerPage>
     return Stack(
       fit: StackFit.expand,
       children: <Widget>[
-        _backdrop(track, scope.settings),
+        _backdrop(
+          track,
+          scope.settings,
+          screen,
+          reactive: reactive,
+        ),
         SafeArea(
           child: Column(
             children: <Widget>[
@@ -517,54 +525,93 @@ class _PlayerPageState extends State<PlayerPage>
   ///
   /// 和 OLED 纯黑不互斥：纯黑只决定底色，虚化叠在上面照常出效果。
   /// 详情页才用得到，那点亮度对续航的影响可以忽略。
-  Widget _backdrop(Track track, AppSettings settings) {
+  ///
+  /// [reactive] 为 true 时，整层会跟着手指的位移收起来：
+  /// - 模糊层随位移淡出（滑动时本来就看不见封面，留着只会糊成一片白）
+  /// - 上面再叠一层随位移加深的纯色，让「离场」有重量
+  /// 这样处理还有一个更实际的原因：`ImageFiltered` 在逐帧平移时，
+  /// 模糊溢出的那一圈边缘会从「被裁掉的废料」变成可见的亮边，
+  /// 这就是右滑返回时那道光。外面套 ClipRect 之后不会露，
+  /// 淡出则是彻底不给它亮的机会。
+  Widget _backdrop(
+    Track track,
+    AppSettings settings,
+    Size screen, {
+    required bool reactive,
+  }) {
     // 老数据里可能存的是 http 或协议相对地址，统一成 https，
     // 否则 Android 9+ 直接拒绝明文请求，背景就只剩一块纯黑
     final coverUrl = track.cover.startsWith('//')
         ? 'https:${track.cover}'
         : track.cover.replaceFirst('http://', 'https://');
     final showBlur = settings.detailBlur && coverUrl.isNotEmpty;
+    final double blurAlpha = AppColors.isLight ? 0.55 : 0.85;
 
-    // 背景单独成层：界面每秒刷新（进度、定时倒计时）时不会带着模糊重算
-    return Positioned.fill(
-      child: RepaintBoundary(
-        child: Stack(
-          fit: StackFit.expand,
-          children: <Widget>[
-            ColoredBox(color: AppColors.bg),
-            if (showBlur)
-              // 放大一点再模糊，否则高斯模糊会把四边糊成透明，露出底下的纯黑
-              Transform.scale(
-                scale: 1.25,
-                child: ImageFiltered(
-                  imageFilter: ImageFilter.blur(sigmaX: 32, sigmaY: 32),
-                  child: Opacity(
-                    // 之前这一层只有 0.42，上面又压了 90% 不透明的渐变，
-                    // 两下一乘几乎什么都看不见，看上去就是「没生效」
-                    opacity: AppColors.isLight ? 0.55 : 0.85,
-                    child: CachedNetworkImage(
-                      imageUrl: coverUrl,
-                      fit: BoxFit.cover,
-                      httpHeaders: const <String, String>{
-                        'Referer': 'https://www.bilibili.com/',
-                        'User-Agent':
-                            'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 '
-                            '(KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',
-                      },
-                      errorWidget: (context, url, error) =>
-                          ColoredBox(color: AppColors.bg),
-                    ),
-                  ),
+    // 模糊层提前建好，位移时只换外层的透明度，不重建这棵子树
+    final Widget? blurLayer = showBlur
+        ? ClipRect(
+            // 放大一点再模糊，否则高斯模糊会把四边糊成透明，露出底下的纯黑
+            child: Transform.scale(
+              scale: 1.25,
+              child: ImageFiltered(
+                imageFilter: ImageFilter.blur(sigmaX: 32, sigmaY: 32),
+                child: CachedNetworkImage(
+                  imageUrl: coverUrl,
+                  fit: BoxFit.cover,
+                  httpHeaders: const <String, String>{
+                    'Referer': 'https://www.bilibili.com/',
+                    'User-Agent':
+                        'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 '
+                        '(KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',
+                  },
+                  errorWidget: (context, url, error) =>
+                      ColoredBox(color: AppColors.bg),
                 ),
               ),
-            // 有模糊的时候渐变要透一些，只在文字区域压暗，别把颜色全盖死
-            DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: showBlur ? kPlayerBackdropBlurred : kPlayerBackdrop,
-              ),
             ),
-          ],
-        ),
+          )
+        : null;
+
+    Widget build(double t) {
+      return Stack(
+        fit: StackFit.expand,
+        children: <Widget>[
+          ColoredBox(color: AppColors.bg),
+          if (blurLayer != null)
+            Opacity(
+              opacity: (blurAlpha * (1 - t)).clamp(0.0, 1.0),
+              child: blurLayer,
+            ),
+          // 有模糊的时候渐变要透一些，只在文字区域压暗，别把颜色全盖死
+          DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: showBlur ? kPlayerBackdropBlurred : kPlayerBackdrop,
+            ),
+          ),
+          // 离场时的压暗层。和位移同一条曲线，拖多少暗多少，撒手跟着回弹
+          if (t > 0)
+            ColoredBox(
+              color: AppColors.bg.withValues(alpha: (0.92 * t).clamp(0.0, 1.0)),
+            ),
+        ],
+      );
+    }
+
+    // 背景单独成层：界面每秒刷新（进度、定时倒计时）时不会带着模糊重算
+    if (!reactive) {
+      return Positioned.fill(
+        child: RepaintBoundary(child: build(0)),
+      );
+    }
+
+    return Positioned.fill(
+      child: AnimatedBuilder(
+        animation: Listenable.merge(<Listenable>[_dx, _dy]),
+        builder: (BuildContext context, Widget? _) {
+          final double tx = (_dx.value.abs() / screen.width).clamp(0.0, 1.0);
+          final double ty = (_dy.value.abs() / screen.height).clamp(0.0, 1.0);
+          return RepaintBoundary(child: build(math.max(tx, ty)));
+        },
       ),
     );
   }
@@ -621,42 +668,34 @@ class _PlayerPageState extends State<PlayerPage>
     );
   }
 
-  Widget _cover(Track track) {
+  Widget _cover(Track track, {required bool hero}) {
     final width = MediaQuery.sizeOf(context).width;
     // 歌名挪走之后，封面可以多吃掉两侧各一截留白
     final size = (width - 72).clamp(170.0, 380.0);
 
-    return TweenAnimationBuilder<double>(
-      tween: Tween<double>(begin: 0.94, end: 1),
-      duration: const Duration(milliseconds: 460),
-      curve: Curves.easeOutCubic,
-      builder: (context, value, child) {
-        return Transform.scale(
-          scale: value,
-          child: Opacity(
-            opacity: ((value - 0.94) / 0.06).clamp(0.0, 1.0),
-            child: child,
-          ),
-        );
-      },
-      child: Container(
-        width: size,
-        height: size * 3 / 4,
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(28),
-          boxShadow: <BoxShadow>[
-            BoxShadow(
-              color: Colors.black.withValues(
-                alpha: AppColors.isLight ? 0.14 : 0.5,
-              ),
-              blurRadius: 40,
-              offset: const Offset(0, 18),
+    final Widget card = Container(
+      width: size,
+      height: size * 3 / 4,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(28),
+        boxShadow: <BoxShadow>[
+          BoxShadow(
+            color: Colors.black.withValues(
+              alpha: AppColors.isLight ? 0.14 : 0.5,
             ),
-          ],
-        ),
-        child: CoverImage(url: track.cover, size: size * 3 / 4, radius: 28),
+            blurRadius: 40,
+            offset: const Offset(0, 18),
+          ),
+        ],
       ),
+      child: CoverImage(url: track.cover, size: size * 3 / 4, radius: 28),
     );
+
+    // 曾经这里有一个 0.94 → 1 的入场缩放。现在改由 Hero 从底部卡片
+    // 直接飞上来，再补一次缩放会「到位又被缩一下」，所以只留 Hero。
+    // 上一首 / 下一首那两页不挂：同帧多个相同 tag 会直接抛异常。
+    if (!hero) return card;
+    return CoverHero(track: track, child: card);
   }
 
   Widget _info(AppScope scope, Track track) {
@@ -1257,10 +1296,11 @@ class _PlayerPageState extends State<PlayerPage>
                       ),
                       subtitle: Text(item.author, style: AppText.caption),
                       trailing: isCurrent
-                          ? Icon(
-                              Icons.graphic_eq_rounded,
+                          ? EqBars(
+                              playing: scope.player.isPlaying,
                               color: AppColors.accent,
-                              size: 18,
+                              height: 16,
+                              barWidth: 2.4,
                             )
                           : null,
                       onTap: () {

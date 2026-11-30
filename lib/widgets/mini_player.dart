@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../app.dart';
 import '../pages/player_page.dart';
 import '../theme.dart';
+import '../widgets/cover_hero.dart';
 import '../widgets/cover_image.dart';
 
 /// 底部常驻的「继续收听」卡片。
@@ -95,10 +96,15 @@ class MiniPlayer extends StatelessWidget {
                               ),
                               child: Row(
                                 children: <Widget>[
-                                  CoverImage(
-                                    url: track.cover,
-                                    size: 58,
-                                    radius: 16,
+                                  // 58×58 的这一张会一路飞到播放页中间，
+                                  // 变成那张 300 多宽的大封面
+                                  CoverHero(
+                                    track: track,
+                                    child: CoverImage(
+                                      url: track.cover,
+                                      size: 58,
+                                      radius: 16,
+                                    ),
                                   ),
                                   const SizedBox(width: 12),
                                   Expanded(

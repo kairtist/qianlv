@@ -136,7 +136,7 @@ class _QualitySheetState extends State<_QualitySheet> {
               ),
             ),
             const SizedBox(height: 12),
-            for (final quality in AudioQuality.values)
+            for (final quality in AudioQuality.displayOrder)
               _Option(
                 quality: quality,
                 selected: quality == widget.current,
@@ -151,7 +151,8 @@ class _QualitySheetState extends State<_QualitySheet> {
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 4),
               child: Text(
-                '换档会重新下载这一首，播放不会中断，下完从原来的位置接着放',
+                '换档会重新下载这一首，播放不会中断，下完从原来的位置接着放。'
+                '无损需要大会员，账号没有会员时会自动改用 192k。',
                 style: AppText.caption.copyWith(
                   color: AppColors.textSecondary.withValues(alpha: 0.7),
                   height: 1.5,
@@ -212,7 +213,7 @@ class _Option extends StatelessWidget {
                         if (missing) ...<Widget>[
                           const SizedBox(width: 6),
                           Text(
-                            '服务器没给这档',
+                            quality.requiresVip ? '需要大会员' : '服务器没给这档',
                             style: AppText.caption.copyWith(
                               fontSize: 11,
                               color: AppColors.textSecondary.withValues(

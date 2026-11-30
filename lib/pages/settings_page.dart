@@ -196,6 +196,7 @@ class SettingsView extends StatelessWidget {
                     onPick: s.setAudioQuality,
                   ),
                 ),
+                const _VipLine(),
                 const _Hairline(),
                 _SwitchRow(
                   title: '接着上次播',
@@ -373,6 +374,75 @@ class _Hairline extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
       child: Container(height: 1, color: AppColors.line.withValues(alpha: 0.7)),
+    );
+  }
+}
+
+/// 音质下面那行小字：当前账号能不能用无损。
+///
+/// 不弹窗、不放图标，就一句话——它只是让人在「无损」旁边看到
+/// 「我这号够不够」，而不是选完了才发现被悄悄换回 192k。
+class _VipLine extends StatefulWidget {
+  const _VipLine();
+
+  @override
+  State<_VipLine> createState() => _VipLineState();
+}
+
+class _VipLineState extends State<_VipLine> {
+  String? _text;
+  bool _loaded = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_loaded) return;
+    _loaded = true;
+    _load();
+  }
+
+  Future<void> _load() async {
+    final api = AppScope.of(context).api;
+    Map<String, dynamic>? nav;
+    try {
+      nav = await api.navInfo();
+    } catch (_) {
+      nav = null;
+    }
+    if (!mounted) return;
+    setState(() {
+      if (nav == null) {
+        _text = '未登录 B 站账号，无损那一档拿不到';
+        return;
+      }
+      final bool vip = nav['vip'] == true;
+      final DateTime? due = nav['vipDue'] as DateTime?;
+      if (vip && due != null) {
+        final String d =
+            '${due.year}-${due.month.toString().padLeft(2, '0')}-'
+            '${due.day.toString().padLeft(2, '0')}';
+        _text = '大会员 · $d 到期，可以用无损';
+      } else if (vip) {
+        _text = '大会员，可以用无损';
+      } else {
+        _text = '这个账号不是大会员，选无损会自动回退到 192k';
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_text == null) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+      child: Text(
+        _text!,
+        style: AppText.caption.copyWith(
+          fontSize: 11.5,
+          height: 1.5,
+          color: AppColors.textSecondary.withValues(alpha: 0.62),
+        ),
+      ),
     );
   }
 }

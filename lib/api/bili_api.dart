@@ -88,6 +88,7 @@ class AudioStream {
     required this.id,
     required this.bandwidth,
     required this.url,
+    this.mimeType = '',
   });
 
   /// B 站音轨 id：30280 / 30232 / 30216
@@ -98,9 +99,19 @@ class AudioStream {
 
   final String url;
 
+  /// dash 里的 mimeType，形如 audio/mp4 或 audio/flac
+  final String mimeType;
+
   /// 按秒数估算下载下来多大，列表里用来显示「约 x MB」
   int estimateBytes(int seconds) =>
       seconds <= 0 || bandwidth <= 0 ? 0 : (bandwidth * seconds / 8).round();
+
+  /// 无损音轨（30251）是 FLAC，其余是 AAC。存盘的扩展名跟着这个走，
+  /// 不然播放器会拿 AAC 的解码器去解 FLAC。
+  bool get isFlac =>
+      id == 30251 || mimeType.contains('flac') || url.contains('.flac');
+
+  String get extension => isFlac ? 'flac' : 'm4a';
 }
 
 class _AudioStreamCache {
@@ -301,7 +312,9 @@ class BiliApi {
     final signed = wbiSign(<String, dynamic>{
       'bvid': bvid,
       'cid': cid,
-      'fnval': 16, // 请求 DASH 格式
+      // 1296 = 16(DASH) | 256(杜比) | 1024(Hi-Res)。
+      // 只传 16 的话服务器不会把 30251 无损流放进 dash.audio。
+      'fnval': 1296,
       'fnver': 0,
       'fourk': 1,
     }, keys.mixinKey);
@@ -341,6 +354,7 @@ class BiliApi {
           id: (audio['id'] as num?)?.toInt() ?? 0,
           bandwidth: (audio['bandwidth'] as num?)?.toInt() ?? 0,
           url: url.replaceFirst('http://', 'https://'),
+          mimeType: (audio['mimeType'] ?? audio['mime_type'] ?? '').toString(),
         ),
       );
     }
@@ -654,11 +668,16 @@ class BiliApi {
     final payload = data['data'];
     if (payload is! Map) return null;
     if (payload['isLogin'] != true) return null;
+    final due = (payload['vipDueDate'] as num?)?.toInt() ?? 0;
     return <String, dynamic>{
       'mid': (payload['mid'] as num?)?.toInt() ?? 0,
       'uname': payload['uname']?.toString() ?? '',
       'face': _normalizeCover(payload['face']?.toString() ?? ''),
       'vip': payload['vipStatus'] == 1,
+      // 到期日；0 表示从来没开过或者拿不到
+      'vipDue': due > 0
+          ? DateTime.fromMillisecondsSinceEpoch(due)
+          : null,
     };
   }
 

@@ -167,7 +167,9 @@ class DownloadManager extends ChangeNotifier {
         refresh: forced != null,
       );
       final url = stream.url;
-      final name = '${track.id}.m4a';
+      // 无损存成 .flac：容器不一样，叫成 .m4a 播放器会按 AAC 去解，直接不出声
+      final name = '${track.id}.${stream.extension}';
+      final previous = track.fileName;
       final path = '${_dir.path}/$name';
       final tempPath = '$path.part';
 
@@ -199,6 +201,19 @@ class DownloadManager extends ChangeNotifier {
       } on FileSystemException {
         if (target.existsSync()) await target.delete();
         await temp.rename(path);
+      }
+
+      // 换档时上一份文件（比如 .m4a → .flac）留着只会占地方，
+      // 而且要等 rename 成功之后再删，否则中途失败就两头空
+      if (previous != null && previous != name) {
+        final stale = File('${_dir.path}/$previous');
+        if (stale.existsSync()) {
+          try {
+            await stale.delete();
+          } catch (_) {
+            // 删不掉就算了，下一轮 enforceLimit 会带走
+          }
+        }
       }
 
       track
@@ -281,7 +296,9 @@ class DownloadManager extends ChangeNotifier {
     if (!_dir.existsSync()) return 0;
     var total = 0;
     for (final entity in _dir.listSync()) {
-      if (entity is File && entity.path.endsWith('.m4a')) {
+      // flac 也算：漏掉的话无损那份不占额度，容量统计会一路偏低
+      if (entity is File &&
+          (entity.path.endsWith('.m4a') || entity.path.endsWith('.flac'))) {
         total += entity.lengthSync();
       }
     }

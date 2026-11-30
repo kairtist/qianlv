@@ -32,8 +32,11 @@ Future<String?> _pickFolder(ScaffoldMessengerState messenger) async {
   }
 }
 
-/// 选导出格式。返回 'm4a'（原样复制）或 'mp3'（转码），取消返回 null。
-Future<String?> _pickFormat(BuildContext context) {
+/// 选导出格式。返回 'm4a' / 'flac'（原样复制）或 'mp3'（转码），取消返回 null。
+///
+/// [flac] 为 true 时源文件就是无损 FLAC：这时候不提供 M4A 选项，
+/// 因为把 FLAC 塞进 m4a 容器要么不合法、要么得转码，转完就不是无损了。
+Future<String?> _pickFormat(BuildContext context, {bool flac = false}) {
   return showModalBottomSheet<String>(
     context: context,
     backgroundColor: AppColors.surface,
@@ -51,13 +54,18 @@ Future<String?> _pickFormat(BuildContext context) {
               const Center(child: SheetHandle()),
               Text('导出格式', style: AppText.sectionTitle),
               const SizedBox(height: 4),
-              Text('两种都是 192k，区别只在容器', style: AppText.caption),
+              Text(
+                flac ? '这是无损那一档，复制出去还是 FLAC' : '两种都是 192k，区别只在容器',
+                style: AppText.caption,
+              ),
               const SizedBox(height: 10),
               _FormatTile(
-                title: 'M4A',
+                title: flac ? 'FLAC' : 'M4A',
                 badge: '原样复制',
-                sub: 'B 站源本来就是 AAC，直接复制，快、无损',
-                onTap: () => Navigator.pop(sheetContext, 'm4a'),
+                sub: flac
+                    ? '无损原样复制，一个字节都不动'
+                    : 'B 站源本来就是 AAC，直接复制，快、无损',
+                onTap: () => Navigator.pop(sheetContext, flac ? 'flac' : 'm4a'),
               ),
               _FormatTile(
                 title: 'MP3',
@@ -100,7 +108,8 @@ Future<void> showExportSingle(BuildContext context, Track track) async {
     return;
   }
 
-  final format = await _pickFormat(context);
+  final isFlacSource = file.path.toLowerCase().endsWith('.flac');
+  final format = await _pickFormat(context, flac: isFlacSource);
   if (format == null) return;
 
   final tree = await _pickFolder(messenger);
@@ -108,12 +117,12 @@ Future<void> showExportSingle(BuildContext context, Track track) async {
 
   final name = _safeFileName(track.exportName);
 
-  if (format == 'm4a') {
+  if (format != 'mp3') {
     try {
       await _exportChannel.invokeMethod<String>('copyFile', {
         'treeUri': tree,
         'path': file.path,
-        'name': '$name.m4a',
+        'name': '$name.${format == 'flac' ? 'flac' : 'm4a'}',
       });
       messenger.showSnackBar(SnackBar(content: Text('已导出「$name」到所选文件夹')));
     } catch (e) {
@@ -238,10 +247,13 @@ Future<void> showExportFlow(BuildContext context) async {
             'coverPath': ?cover,
           });
         } else {
+          final String ext = file.path.toLowerCase().endsWith('.flac')
+              ? 'flac'
+              : 'm4a';
           await _exportChannel.invokeMethod<String>('copyFile', {
             'treeUri': tree,
             'path': file.path,
-            'name': '$name.m4a',
+            'name': '$name.$ext',
           });
         }
         ok++;

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
@@ -5,7 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../app.dart';
 import '../app_info.dart';
-import 'disclaimer_page.dart';
+import '../utils/browser.dart';
 
 /// 首次启动的三页引导。
 ///
@@ -24,17 +25,27 @@ class OnboardingPage extends StatefulWidget {
 class _OnboardingPageState extends State<OnboardingPage> {
   final PageController _page = PageController();
   int _index = 0;
-  bool _agreed = false;
-  bool _prefilled = false;
 
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (_prefilled) return;
-    _prefilled = true;
-    // 老用户早就同意过条款，别让他在第三页重新签一次字。
-    // 真正第一次装的人这里仍是 false，要从空白开始勾。
-    _agreed = AppScope.of(context).settings.disclaimerAccepted;
+  /// 第三页的「请读一读」倒计时。从滑到这一页才开始数，
+  /// 不是从启动开始——否则前两页看慢一点，到这儿就已经能点了。
+  int _countdown = 5;
+  Timer? _tick;
+  bool _counting = false;
+
+  void _startCountdown() {
+    if (_counting || _countdown <= 0) return;
+    _counting = true;
+    _tick = Timer.periodic(const Duration(seconds: 1), (Timer t) {
+      if (!mounted) {
+        t.cancel();
+        return;
+      }
+      setState(() => _countdown--);
+      if (_countdown <= 0) {
+        t.cancel();
+        _counting = false;
+      }
+    });
   }
 
   /// 走完引导：既算同意条款，也记下「看过第几版」。
@@ -54,6 +65,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
 
   @override
   void dispose() {
+    _tick?.cancel();
     _page.dispose();
     super.dispose();
   }
@@ -92,15 +104,14 @@ class _OnboardingPageState extends State<OnboardingPage> {
                   Expanded(
                     child: PageView(
                       controller: _page,
-                      onPageChanged: (int i) => setState(() => _index = i),
+                      onPageChanged: (int i) {
+                        setState(() => _index = i);
+                        if (i == 2) _startCountdown();
+                      },
                       children: <Widget>[
                         const _CoverPage(),
                         const _FeaturePage(),
-                        _TermsPage(
-                          agreed: _agreed,
-                          onAgreed: (bool v) => setState(() => _agreed = v),
-                          onDone: _finish,
-                        ),
+                        _TermsPage(countdown: _countdown, onDone: _finish),
                       ],
                     ),
                   ),
@@ -482,170 +493,105 @@ class _FeaturePageState extends State<_FeaturePage>
 
 // ---------------------------------------------------------------- 第三页
 
-class _TermsPage extends StatefulWidget {
-  const _TermsPage({
-    required this.agreed,
-    required this.onAgreed,
-    required this.onDone,
-  });
+/// 第三页：条款就在这儿摊开，不跳页。
+///
+/// 以前是「勾选框 + 两个书名号」，可那两个书名号打开的是同一个页面、同一份文字——
+/// 挂两块牌子开一个房间。现在正文直接摆出来，用「停够 5 秒」代替勾选：
+/// 勾选是个主动动作，但没人真读；停留至少保证这些字在你眼前待过一会儿。
+class _TermsPage extends StatelessWidget {
+  const _TermsPage({required this.countdown, required this.onDone});
 
-  final bool agreed;
-  final ValueChanged<bool> onAgreed;
+  /// 还剩几秒才能点「同意并开始」，0 表示已经可以点
+  final int countdown;
   final VoidCallback onDone;
 
   @override
-  State<_TermsPage> createState() => _TermsPageState();
-}
-
-class _TermsPageState extends State<_TermsPage>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _shake = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 320),
-  );
-
-  @override
-  void dispose() {
-    _shake.dispose();
-    super.dispose();
-  }
-
-  void _start() {
-    if (!widget.agreed) {
-      // 没勾就想走：抖一下，比弹一个提示框礼貌
-      _shake.forward(from: 0);
-      return;
-    }
-    widget.onDone();
-  }
-
-  @override
   Widget build(BuildContext context) {
+    final bool ready = countdown <= 0;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(32, 20, 32, 8),
+      padding: const EdgeInsets.fromLTRB(32, 18, 32, 4),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          const Spacer(flex: 2),
           const Text(
             '开始之前',
             style: TextStyle(
-              fontSize: 25,
+              fontSize: 24,
               fontWeight: FontWeight.w600,
               letterSpacing: 3,
               color: Color(0xFFF3F3F6),
             ),
           ),
-          const SizedBox(height: 22),
+          const SizedBox(height: 16),
           Container(width: 26, height: 1, color: const Color(0x2AF3F3F6)),
-          const SizedBox(height: 26),
-          const Text(
-            '千律的音源全部来自 B 站，解析后只在本机播放，供个人学习与欣赏。',
-            style: TextStyle(
-              fontSize: 14,
-              height: 1.8,
-              color: Color(0xD9F3F3F6),
+          const SizedBox(height: 20),
+          Expanded(
+            child: SingleChildScrollView(
+              physics: const BouncingScrollPhysics(),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  _p('这个应用本身不含任何音频。'),
+                  _p('它只是从你自己的 B 站账号里，把视频的声音取下来，存到这台手机上。'),
+                  _p('开发者没有服务器，也拿不到你的数据。登录用的 Cookie、缓存、歌单都只存在本机，删掉应用就一起没了。'),
+                  _p('取下来的内容，自己听就好。别拿去卖，也别再传给别人。'),
+                  const SizedBox(height: 16),
+                  Text(
+                    '本应用为本地工具，不提供、不存储、不分发任何音视频内容。'
+                    '所有内容均由使用者通过本人账号获取，并仅保存于其设备本地。'
+                    '使用本应用产生的一切后果，由使用者自行承担。'
+                    '若权利人认为本应用侵犯其合法权益，可通过项目仓库的 Issues 渠道联系，'
+                    '我们将及时处理。',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      height: 1.8,
+                      color: Colors.white.withValues(alpha: 0.4),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => openUrl(AppInfo.issuesUrl),
+                    child: Text(
+                      AppInfo.issuesUrl,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: _Onb.pink.withValues(alpha: 0.75),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                ],
+              ),
             ),
           ),
-          const SizedBox(height: 14),
-          const Text(
-            '开发者没有服务器，也拿不到你的数据。Cookie、缓存、歌单都只存在这台手机上。',
-            style: TextStyle(
-              fontSize: 14,
-              height: 1.8,
-              color: Color(0xD9F3F3F6),
-            ),
-          ),
-          const Spacer(flex: 3),
+          const SizedBox(height: 8),
+          // 停够之前是灰的，点不动；到点自己变实心
           GestureDetector(
             behavior: HitTestBehavior.opaque,
-            onTap: () => widget.onAgreed(!widget.agreed),
-            child: Row(
-              children: <Widget>[
-                AnimatedContainer(
-                  duration: const Duration(milliseconds: 180),
-                  width: 20,
-                  height: 20,
-                  decoration: BoxDecoration(
-                    color: widget.agreed
-                        ? _Onb.pink
-                        : Colors.transparent,
-                    borderRadius: BorderRadius.circular(6),
-                    border: Border.all(
-                      color: widget.agreed
-                          ? _Onb.pink
-                          : const Color(0x4DF3F3F6),
-                      width: 1.4,
-                    ),
-                  ),
-                  child: widget.agreed
-                      ? const Icon(Icons.check_rounded,
-                          size: 14, color: Colors.white)
-                      : null,
-                ),
-                const SizedBox(width: 10),
-                const Text(
-                  '我已阅读并同意',
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: Color(0xB3F3F3F6),
-                  ),
-                ),
-                GestureDetector(
-                  onTap: () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => const DisclaimerPage(readOnly: true),
-                      ),
-                    );
-                  },
-                  child: const Text(
-                    '《用户协议》《免责声明》',
-                    style: TextStyle(
-                      fontSize: 13,
-                      color: _Onb.pink,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 22),
-          AnimatedBuilder(
-            animation: _shake,
-            builder: (BuildContext context, Widget? child) {
-              final double t = _shake.value;
-              final double dx = math.sin(t * math.pi * 3) * 4 * (1 - t);
-              return Transform.translate(offset: Offset(dx, 0), child: child);
-            },
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: _start,
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 200),
-                height: 48,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: widget.agreed
-                      ? _Onb.pink
-                      : _Onb.pink.withValues(alpha: 0.25),
-                  borderRadius: BorderRadius.circular(24),
-                ),
-                child: Text(
-                  '开始使用',
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w600,
-                    letterSpacing: 2,
-                    color: widget.agreed
-                        ? Colors.white
-                        : Colors.white.withValues(alpha: 0.6),
-                  ),
+            onTap: ready ? onDone : null,
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 260),
+              height: 48,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: ready ? _Onb.pink : _Onb.pink.withValues(alpha: 0.22),
+                borderRadius: BorderRadius.circular(24),
+              ),
+              child: Text(
+                ready ? '同意并开始' : '请读一读 · $countdown',
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: ready ? 2 : 1,
+                  color: ready
+                      ? Colors.white
+                      : Colors.white.withValues(alpha: 0.55),
                 ),
               ),
             ),
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 10),
           Center(
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
@@ -653,7 +599,7 @@ class _TermsPageState extends State<_TermsPage>
               child: Padding(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 12,
-                  vertical: 8,
+                  vertical: 6,
                 ),
                 child: Text(
                   '不同意',
@@ -665,18 +611,32 @@ class _TermsPageState extends State<_TermsPage>
               ),
             ),
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 2),
           Center(
             child: Text(
               'v${AppInfo.version}',
               style: TextStyle(
                 fontSize: 11,
                 letterSpacing: 1,
-                color: Colors.white.withValues(alpha: 0.28),
+                color: Colors.white.withValues(alpha: 0.26),
               ),
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _p(String text) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Text(
+        text,
+        style: const TextStyle(
+          fontSize: 13.5,
+          height: 1.75,
+          color: Color(0xD9F3F3F6),
+        ),
       ),
     );
   }

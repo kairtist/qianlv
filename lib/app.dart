@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'api/bili_api.dart';
+import 'app_info.dart';
 import 'audio/player_engine.dart';
 import 'data/app_settings.dart';
 import 'data/auth_store.dart';
@@ -132,10 +133,12 @@ class _BiliEchoAppState extends State<BiliEchoApp> with WidgetsBindingObserver {
             theme: theme,
             darkTheme: theme,
             themeMode: ThemeMode.system,
-            // 没点过「同意」就停在引导页。最后一页签完字才进主页，
-            // 所以切 home 靠 settings 通知，整棵树重建一次，只在首次启动发生。
-            // 老用户的 disclaimerAccepted 早就是 true，会直接跳过引导。
-            home: widget.settings.disclaimerAccepted
+            // 两种情况才停在引导页：没同意过条款，或者引导内容出了新版。
+            // 老用户只会因为版本号变高被拦一次，之后一路进主页。
+            // 切 home 靠 settings 通知，整棵树重建一次。
+            home: widget.settings.disclaimerAccepted &&
+                    widget.settings.onboardingVersion >=
+                        AppInfo.onboardingVersion
                 ? const HomePage()
                 : const OnboardingPage(),
           ),

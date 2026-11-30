@@ -25,6 +25,24 @@ class _OnboardingPageState extends State<OnboardingPage> {
   final PageController _page = PageController();
   int _index = 0;
   bool _agreed = false;
+  bool _prefilled = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_prefilled) return;
+    _prefilled = true;
+    // 老用户早就同意过条款，别让他在第三页重新签一次字。
+    // 真正第一次装的人这里仍是 false，要从空白开始勾。
+    _agreed = AppScope.of(context).settings.disclaimerAccepted;
+  }
+
+  /// 走完引导：既算同意条款，也记下「看过第几版」。
+  void _finish() {
+    final settings = AppScope.of(context).settings;
+    settings.acceptDisclaimer();
+    settings.markOnboardingSeen(AppInfo.onboardingVersion);
+  }
 
   void _next() {
     if (_index >= 2) return;
@@ -81,8 +99,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                         _TermsPage(
                           agreed: _agreed,
                           onAgreed: (bool v) => setState(() => _agreed = v),
-                          onDone: () =>
-                              AppScope.of(context).settings.acceptDisclaimer(),
+                          onDone: _finish,
                         ),
                       ],
                     ),

@@ -1,6 +1,7 @@
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../app_info.dart';
 import '../models/audio_quality.dart';
 
 /// 一个主题色预设
@@ -255,6 +256,17 @@ class AppSettings extends ChangeNotifier {
 
   Future<void> acceptDisclaimer() async {
     await _box.put('disclaimerAccepted', true);
+    notifyListeners();
+  }
+
+  // ---------- 引导页 ----------
+
+  /// 已经看过第几版引导。0 表示一版都没看过。
+  /// 启动时和 [AppInfo.onboardingVersion] 比，小了就再播一次。
+  int get onboardingVersion => _box.get('onboardingVersion') as int? ?? 0;
+
+  Future<void> markOnboardingSeen(int version) async {
+    await _box.put('onboardingVersion', version);
     notifyListeners();
   }
 

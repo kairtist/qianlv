@@ -56,3 +56,9 @@ app.*.map.json
 # 构建产物（根目录规则管不到子目录，单独补一条）
 /android/build/
 /android/app/build/
+
+# 私人手记：只留在本地，不跟着仓库走
+/docs/千律手记.md
+
+# 编辑器/工具的项目内数据
+/.codebuddy/

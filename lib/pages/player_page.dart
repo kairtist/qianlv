@@ -16,7 +16,7 @@ import '../theme.dart';
 import '../utils/format.dart';
 import '../widgets/cover_hero.dart';
 import '../widgets/cover_image.dart';
-import '../widgets/rename_dialog.dart';
+import '../widgets/desc_sheet.dart';
 import '../widgets/eq_bars.dart';
 import '../widgets/gradient_button.dart';
 import '../widgets/playlist_picker.dart';
@@ -65,6 +65,28 @@ class _PlayerPageState extends State<PlayerPage>
     with TickerProviderStateMixin {
   /// 拖动进度条时的临时值，避免每一帧都去 seek
   double? _dragValue;
+
+  /// 用来在播放时顺手把简介捞回来。存字段是因为监听回调里不能碰 context。
+  AppScope? _scope;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final scope = AppScope.of(context);
+    if (scope != _scope) {
+      _scope?.player.removeListener(_onPlayerChanged);
+      _scope = scope;
+      scope.player.addListener(_onPlayerChanged);
+    }
+    // 进播放页时当前这首也补一次，不然要等到切歌才预取
+    prefetchDesc(scope, scope.player.current);
+  }
+
+  void _onPlayerChanged() {
+    final scope = _scope;
+    if (scope == null) return;
+    prefetchDesc(scope, scope.player.current);
+  }
 
   /// 切换播放模式后短暂显示的文字提示（借顶栏中间那条位置显示）
   String? _modeHint;
@@ -129,6 +151,7 @@ class _PlayerPageState extends State<PlayerPage>
 
   @override
   void dispose() {
+    _scope?.player.removeListener(_onPlayerChanged);
     _hintTimer?.cancel();
     _dx.dispose();
     _dy.dispose();
@@ -740,10 +763,11 @@ class _PlayerPageState extends State<PlayerPage>
   Widget _info(AppScope scope, Track track) {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
-      // 歌名两行也放不下的情况不少（尤其是带【】后缀的），点一下看全的
-      onTap: () => _showInfoSheet(scope, track),
+      // 点标题看简介：很多 UP 主把歌词直接贴在简介里。
+      // 右边那个小箭头是给「这里能点」的提示，不然看着像死文字。
+      onTap: () => showDescSheet(context, scope, track),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 30),
+        padding: const EdgeInsets.symmetric(horizontal: 22),
         child: Column(
           children: <Widget>[
             // 固定两行高度、文字贴底：切歌时一行/两行来回变，
@@ -752,12 +776,29 @@ class _PlayerPageState extends State<PlayerPage>
               height: 60,
               child: Align(
                 alignment: Alignment.bottomCenter,
-                child: Text(
-                  track.displayTitle,
-                  maxLines: 2,
-                  textAlign: TextAlign.center,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppText.playerTitle,
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: <Widget>[
+                    Flexible(
+                      child: Text(
+                        track.displayTitle,
+                        maxLines: 2,
+                        textAlign: TextAlign.center,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppText.playerTitle,
+                      ),
+                    ),
+                    const SizedBox(width: 5),
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 3),
+                      child: Icon(
+                        Icons.expand_more_rounded,
+                        size: 17,
+                        color: AppColors.textSecondary.withValues(alpha: 0.7),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -771,109 +812,6 @@ class _PlayerPageState extends State<PlayerPage>
           ],
         ),
       ),
-    );
-  }
-
-  /// 点歌名弹出的详情面板：完整标题 + 复制 BV 号
-  void _showInfoSheet(AppScope scope, Track track) {
-    HapticFeedback.selectionClick();
-    final messenger = ScaffoldMessenger.of(context);
-    showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: AppColors.surface,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
-      ),
-      builder: (sheetContext) {
-        return SafeArea(
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.72,
-            ),
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(22, 12, 22, 18),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  const Center(child: SheetHandle()),
-                  Text(
-                    track.displayTitle,
-                    style: AppText.playerTitle.copyWith(
-                      fontSize: 19,
-                      height: 1.35,
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  _InfoRow(label: 'UP 主', value: track.author),
-                  _InfoRow(label: '时长', value: track.durationText),
-                  _InfoRow(
-                    label: '音质',
-                    value: track.isCached
-                        ? bitrateText(track.fileSize, track.duration)
-                        : '还没缓存',
-                    trailing: Icons.expand_more_rounded,
-                    onTap: () {
-                      Navigator.pop(sheetContext);
-                      // 等详情面板收完再弹音质，两个 sheet 叠在一起会闪
-                      Future<void>.delayed(
-                        const Duration(milliseconds: 180),
-                        () {
-                          if (mounted) _showQualitySheet(scope, track);
-                        },
-                      );
-                    },
-                  ),
-                  _InfoRow(
-                    label: '状态',
-                    value: track.isCached
-                        ? '已缓存 · ${formatBytes(track.fileSize)}'
-                        : '还没缓存到本地',
-                  ),
-                  _InfoRow(
-                    label: '重命名',
-                    value: '改成自己顺口的名字',
-                    trailing: Icons.edit_rounded,
-                    onTap: () async {
-                      final messenger2 = ScaffoldMessenger.of(context);
-                      Navigator.pop(sheetContext);
-                      final value = await showRenameDialog(context, track);
-                      if (value == null) return;
-                      final fresh = scope.library.byId(track.id);
-                      if (fresh == null) return;
-                      fresh.rename(value);
-                      await scope.library.put(fresh);
-                      scope.player.replaceCurrent(fresh);
-                      messenger2.showSnackBar(
-                        SnackBar(
-                          content: Text(
-                            value.isEmpty ? '已恢复自动名字' : '已改名为「${fresh.displayTitle}」',
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                  _InfoRow(
-                    label: 'BV 号',
-                    value: track.bvid,
-                    trailing: Icons.copy_rounded,
-                    onTap: () async {
-                      await Clipboard.setData(ClipboardData(text: track.bvid));
-                      messenger.showSnackBar(
-                        const SnackBar(
-                          content: Text('BV 号已复制'),
-                          duration: Duration(seconds: 1),
-                        ),
-                      );
-                    },
-                  ),
-                ],
-              ),
-            ),
-          ),
-        );
-      },
     );
   }
 
@@ -1503,50 +1441,3 @@ class _SpeedButton extends StatelessWidget {
 
 /// 全屏手势的主方向。blocked 表示起手在屏幕边缘，让给系统返回。
 enum _PanAxis { horizontal, vertical, blocked }
-
-/// 详情面板里的一行「标签 — 值」
-class _InfoRow extends StatelessWidget {
-  final String label;
-  final String value;
-  final IconData? trailing;
-  final VoidCallback? onTap;
-
-  const _InfoRow({
-    required this.label,
-    required this.value,
-    this.trailing,
-    this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(10),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 9),
-        child: Row(
-          children: <Widget>[
-            SizedBox(width: 62, child: Text(label, style: AppText.caption)),
-            Expanded(
-              child: Text(
-                value,
-                textAlign: TextAlign.right,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: AppText.trackTitle.copyWith(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-            ),
-            if (trailing != null) ...<Widget>[
-              const SizedBox(width: 6),
-              Icon(trailing, size: 16, color: AppColors.textSecondary),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-}

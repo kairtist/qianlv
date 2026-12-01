@@ -8,14 +8,14 @@ class AppInfo {
   static const String name = '千律';
 
   /// 发版时和 pubspec.yaml 的 version 一起改
-  static const String version = '1.5.9';
+  static const String version = '1.6.1';
 
   /// 引导页的「第几版」。
   ///
   /// 只在**引导内容真的变了**的时候加一，纯修 bug 的版本别动它——
   /// 不然老用户每升一次就要被塞三屏。加一之后，所有没看过这一版的人
   /// （包括同意过条款的老用户）下次启动都会看一遍。
-  static const int onboardingVersion = 2;
+  static const int onboardingVersion = 3;
 
   /// GitHub 仓库，owner/repo 格式
   static const String repo = 'kairtist/qianlv';

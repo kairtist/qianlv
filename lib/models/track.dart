@@ -52,6 +52,12 @@ class Track {
   /// 只用于在音质列表里勾出当前档，播放不依赖它。
   int audioId;
 
+  /// 视频简介原文。很多 UP 主把歌词贴在这里，所以它同时是「歌词」的来源。
+  ///
+  /// 空串表示还没拿到（老版本收藏的歌都没有这个字段）。播放时会顺手回源补一次，
+  /// 补不到就一直是空——界面据此显示「这首没有简介」，不做假的占位。
+  String desc;
+
   Track({
     required this.bvid,
     required this.cid,
@@ -67,6 +73,7 @@ class Track {
     this.fileSize = 0,
     this.status = TrackStatus.idle,
     this.audioId = 0,
+    this.desc = '',
   });
 
   /// 全应用唯一的曲目 id
@@ -142,6 +149,7 @@ class Track {
     int? fileSize,
     TrackStatus? status,
     int? audioId,
+    String? desc,
   }) => Track(
     bvid: bvid,
     cid: cid,
@@ -157,6 +165,7 @@ class Track {
     fileSize: fileSize ?? this.fileSize,
     status: status ?? this.status,
     audioId: audioId ?? this.audioId,
+    desc: desc ?? this.desc,
   );
 
   Map<String, dynamic> toJson() => {
@@ -174,6 +183,7 @@ class Track {
     'fileSize': fileSize,
     'status': status.index,
     'audioId': audioId,
+    'desc': desc,
   };
 
   factory Track.fromJson(Map<dynamic, dynamic> json) {
@@ -195,6 +205,7 @@ class Track {
       fileName: json['fileName'] as String?,
       fileSize: (json['fileSize'] as num?)?.toInt() ?? 0,
       audioId: (json['audioId'] as num?)?.toInt() ?? 0,
+      desc: json['desc'] as String? ?? '',
       status:
           rawStatus is int &&
               rawStatus >= 0 &&

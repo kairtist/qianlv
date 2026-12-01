@@ -110,7 +110,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                       },
                       children: <Widget>[
                         const _CoverPage(),
-                        const _FeaturePage(),
+                        _FeaturePage(active: _index == 1),
                         _TermsPage(countdown: _countdown, onDone: _finish),
                       ],
                     ),
@@ -136,14 +136,13 @@ class _Onb {
   static const Color textSoft = Color(0xB3F3F3F6);
 }
 
-/// 一条错峰入场：从 (dx,dy) 偏移处淡入并归位。
+/// 一条错峰入场：从下方 [dy] 处淡入并归位。
 ///
 /// [start] / [end] 是整段动画里的时间占比，0~1。
 class _Reveal extends StatelessWidget {
   const _Reveal({
     required this.animation,
     required this.child,
-    this.dx = 0,
     this.dy = 12,
     this.start = 0,
     this.end = 1,
@@ -151,7 +150,6 @@ class _Reveal extends StatelessWidget {
 
   final Animation<double> animation;
   final Widget child;
-  final double dx;
   final double dy;
   final double start;
   final double end;
@@ -167,7 +165,7 @@ class _Reveal extends StatelessWidget {
         return Opacity(
           opacity: v,
           child: Transform.translate(
-            offset: Offset(dx * (1 - v), dy * (1 - v)),
+            offset: Offset(0, dy * (1 - v)),
             child: child,
           ),
         );
@@ -186,8 +184,7 @@ class _CoverPage extends StatefulWidget {
   State<_CoverPage> createState() => _CoverPageState();
 }
 
-class _CoverPageState extends State<_CoverPage>
-    with TickerProviderStateMixin {
+class _CoverPageState extends State<_CoverPage> with TickerProviderStateMixin {
   late final AnimationController _enter = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 1300),
@@ -226,135 +223,142 @@ class _CoverPageState extends State<_CoverPage>
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      children: <Widget>[
-        const Spacer(flex: 3),
-        _Reveal(
-          animation: _enter,
-          dy: 16,
-          end: 0.46,
-          child: _icon(),
-        ),
-        const SizedBox(height: 34),
-        _Reveal(
-          animation: _enter,
-          dy: 10,
-          start: 0.12,
-          end: 0.56,
-          child: const Text(
-            '千律',
-            style: TextStyle(
-              fontSize: 40,
-              height: 1.1,
-              fontWeight: FontWeight.w600,
-              letterSpacing: 8,
-              color: Color(0xFFF3F3F6),
-            ),
-          ),
-        ),
-        const SizedBox(height: 18),
-        // 那条粉色短线，从左画开
-        AnimatedBuilder(
-          animation: _enter,
-          builder: (BuildContext context, Widget? _) {
-            final double v = const Interval(0.3, 0.62, curve: Curves.easeOutCubic)
-                .transform(_enter.value)
-                .clamp(0.0, 1.0);
-            return Container(
-              width: 40 * v,
-              height: 3,
-              decoration: BoxDecoration(
-                color: _Onb.pink,
-                borderRadius: BorderRadius.circular(2),
+    // 图标跟着屏高走。190 在 360×640 上刚好，到 320×568 那批老机器
+    // 就会把下面几行挤出去，所以按比例缩，留个下限别小到看不清。
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints c) {
+        final double size = (c.maxHeight * 0.30).clamp(140.0, 190.0);
+        return Column(
+          children: <Widget>[
+            const Spacer(flex: 3),
+            _Reveal(animation: _enter, dy: 16, end: 0.46, child: _icon(size)),
+            const SizedBox(height: 34),
+            _Reveal(
+              animation: _enter,
+              dy: 10,
+              start: 0.12,
+              end: 0.56,
+              child: const Text(
+                '千律',
+                style: TextStyle(
+                  fontSize: 40,
+                  height: 1.1,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: 8,
+                  color: Color(0xFFF3F3F6),
+                ),
               ),
-            );
-          },
-        ),
-        const SizedBox(height: 16),
-        _Reveal(
-          animation: _enter,
-          dy: 8,
-          start: 0.44,
-          end: 0.78,
-          child: const Text(
-            'Bilibili · 本地音乐播放器',
-            style: TextStyle(
-              fontSize: 14,
-              letterSpacing: 0.6,
-              color: _Onb.textSoft,
             ),
-          ),
-        ),
-        const Spacer(flex: 4),
-        _Reveal(
-          animation: _enter,
-          dy: 8,
-          start: 0.56,
-          end: 0.9,
-          child: const Text(
-            '一律千篇，万曲归一',
-            style: TextStyle(
-              fontSize: 22,
-              letterSpacing: 6,
-              fontWeight: FontWeight.w500,
-              color: Color(0xB3F3F3F6),
+            const SizedBox(height: 18),
+            // 那条粉色短线，从左画开
+            AnimatedBuilder(
+              animation: _enter,
+              builder: (BuildContext context, Widget? _) {
+                final double v = const Interval(
+                  0.3,
+                  0.62,
+                  curve: Curves.easeOutCubic,
+                ).transform(_enter.value).clamp(0.0, 1.0);
+                return Container(
+                  width: 40 * v,
+                  height: 3,
+                  decoration: BoxDecoration(
+                    color: _Onb.pink,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                );
+              },
             ),
-          ),
-        ),
-        const SizedBox(height: 30),
-        AnimatedBuilder(
-          animation: _enter,
-          builder: (BuildContext context, Widget? _) {
-            final double v = const Interval(0.66, 0.96, curve: Curves.easeInOut)
-                .transform(_enter.value)
-                .clamp(0.0, 1.0);
-            return Container(
-              width: 120 * v,
-              height: 1,
-              color: const Color(0x14F3F3F6),
-            );
-          },
-        ),
-        const SizedBox(height: 14),
-        _Reveal(
-          animation: _enter,
-          dy: 6,
-          start: 0.78,
-          end: 1,
-          child: Text(
-            AppInfo.author,
-            style: const TextStyle(
-              fontSize: 13,
-              letterSpacing: 1.2,
-              color: Color(0x73F3F3F6),
+            const SizedBox(height: 16),
+            _Reveal(
+              animation: _enter,
+              dy: 8,
+              start: 0.44,
+              end: 0.78,
+              child: const Text(
+                'Bilibili · 本地音乐播放器',
+                style: TextStyle(
+                  fontSize: 14,
+                  letterSpacing: 0.6,
+                  color: _Onb.textSoft,
+                ),
+              ),
             ),
-          ),
-        ),
-        const SizedBox(height: 28),
-      ],
+            const Spacer(flex: 4),
+            _Reveal(
+              animation: _enter,
+              dy: 8,
+              start: 0.56,
+              end: 0.9,
+              child: const Text(
+                '一律千篇，万曲归一',
+                style: TextStyle(
+                  fontSize: 22,
+                  letterSpacing: 6,
+                  fontWeight: FontWeight.w500,
+                  color: Color(0xB3F3F3F6),
+                ),
+              ),
+            ),
+            const SizedBox(height: 30),
+            AnimatedBuilder(
+              animation: _enter,
+              builder: (BuildContext context, Widget? _) {
+                final double v = const Interval(
+                  0.66,
+                  0.96,
+                  curve: Curves.easeInOut,
+                ).transform(_enter.value).clamp(0.0, 1.0);
+                return Container(
+                  width: 120 * v,
+                  height: 1,
+                  color: const Color(0x14F3F3F6),
+                );
+              },
+            ),
+            const SizedBox(height: 14),
+            _Reveal(
+              animation: _enter,
+              dy: 6,
+              start: 0.78,
+              end: 1,
+              child: Text(
+                AppInfo.author,
+                style: const TextStyle(
+                  fontSize: 13,
+                  letterSpacing: 1.2,
+                  color: Color(0x73F3F3F6),
+                ),
+              ),
+            ),
+            const SizedBox(height: 28),
+          ],
+        );
+      },
     );
   }
 
-  Widget _icon() {
+  Widget _icon(double size) {
     return SizedBox(
-      width: 176,
-      height: 176,
+      width: size + 44,
+      height: size + 44,
       child: Stack(
         alignment: Alignment.center,
         children: <Widget>[
           AnimatedBuilder(
             animation: _breath,
             builder: (BuildContext context, Widget? _) {
-              final double v =
-                  Curves.easeInOut.transform(_breath.value.clamp(0.0, 1.0));
+              final double v = Curves.easeInOut.transform(
+                _breath.value.clamp(0.0, 1.0),
+              );
               return Container(
-                width: 156 + 14 * v,
-                height: 156 + 14 * v,
+                width: size + 8 + 16 * v,
+                height: size + 8 + 16 * v,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   gradient: RadialGradient(
                     colors: <Color>[
-                      _Onb.pink.withValues(alpha: 0.16 - 0.05 * v),
+                      _Onb.pink.withValues(alpha: 0.18 - 0.06 * v),
                       _Onb.pink.withValues(alpha: 0),
                     ],
                   ),
@@ -362,25 +366,46 @@ class _CoverPageState extends State<_CoverPage>
               );
             },
           ),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(26),
-            child: Image.asset(
-              'assets/about_icon.webp',
-              width: 104,
-              height: 104,
-              fit: BoxFit.cover,
-              errorBuilder: (BuildContext c, Object e, StackTrace? s) {
-                return Container(
-                  width: 104,
-                  height: 104,
-                  color: const Color(0x1AFB7299),
-                  alignment: Alignment.center,
-                  child: const Text(
-                    '千',
-                    style: TextStyle(fontSize: 40, color: _Onb.pink),
-                  ),
-                );
-              },
+          // 描边压在图片外面那一圈，1px、三成透明度：
+          // 深色底上刚够把白色卡片从背景里拎出来，凑近才看得出是粉的。
+          DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(43),
+              border: Border.all(
+                color: _Onb.pink.withValues(alpha: 0.30),
+                width: 1,
+              ),
+              boxShadow: <BoxShadow>[
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.45),
+                  blurRadius: 28,
+                  offset: const Offset(0, 12),
+                ),
+              ],
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(1),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(42),
+                child: Image.asset(
+                  'assets/about_icon.webp',
+                  width: size,
+                  height: size,
+                  fit: BoxFit.cover,
+                  errorBuilder: (BuildContext c, Object e, StackTrace? s) {
+                    return Container(
+                      width: size,
+                      height: size,
+                      color: const Color(0x1AFB7299),
+                      alignment: Alignment.center,
+                      child: const Text(
+                        '千',
+                        style: TextStyle(fontSize: 64, color: _Onb.pink),
+                      ),
+                    );
+                  },
+                ),
+              ),
             ),
           ),
         ],
@@ -392,7 +417,11 @@ class _CoverPageState extends State<_CoverPage>
 // ---------------------------------------------------------------- 第二页
 
 class _FeaturePage extends StatefulWidget {
-  const _FeaturePage();
+  const _FeaturePage({required this.active});
+
+  /// 停在这一页了吗。翻到这一页才从头演，不然动画在拖动途中就播完了，
+  /// 等真正看到时只剩一个静止的背影。
+  final bool active;
 
   @override
   State<_FeaturePage> createState() => _FeaturePageState();
@@ -400,15 +429,28 @@ class _FeaturePage extends StatefulWidget {
 
 class _FeaturePageState extends State<_FeaturePage>
     with SingleTickerProviderStateMixin {
+  /// 整条时间线。拆成几个 controller 反而更难对齐，所以只留一个。
   late final AnimationController _enter = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 1450),
+    duration: const Duration(milliseconds: 2600),
   );
+
+  static const List<(String, String)> _items = <(String, String)>[
+    ('搜索', '歌名 · UP 主 · BV 号 · 链接，都能认'),
+    ('播放', '128k / 192k / 320k / Hi-Res，随你挑'),
+    ('导出', '支持 m4a 与 mp3 两种格式'),
+  ];
 
   @override
   void initState() {
     super.initState();
-    _enter.forward();
+    if (widget.active) _enter.forward();
+  }
+
+  @override
+  void didUpdateWidget(covariant _FeaturePage old) {
+    super.didUpdateWidget(old);
+    if (widget.active && !old.active) _enter.forward(from: 0);
   }
 
   @override
@@ -423,70 +465,136 @@ class _FeaturePageState extends State<_FeaturePage>
     super.dispose();
   }
 
+  /// 把整段 0~1 切出一小块，再套曲线。写成函数是因为要切七八次。
+  double _seg(double v, double a, double b, Curve curve) =>
+      curve.transform(((v - a) / (b - a)).clamp(0.0, 1.0));
+
   @override
   Widget build(BuildContext context) {
-    // 左右左：一组从外侧推进来，下一组从另一边，像翻卡片
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 36),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          _row('搜索', '歌名 · UP 主 · BV 号 · 链接，都能认', -88, 0.00, 0.50),
-          const SizedBox(height: 44),
-          _row('播放', '128k / 192k / 320k / Hi-Res，随你挑', 88, 0.14, 0.64),
-          const SizedBox(height: 44),
-          _row('导出', '支持 m4a 与 mp3 两种格式', -88, 0.28, 0.78),
-        ],
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints c) {
+        // 人占上半屏，剩下的留给字。比例不能写死：320 宽的老机器上
+        // 固定高度一定溢出，宁可让人小一点，也别把字挤没。
+        final double personH = (c.maxHeight * 0.50).clamp(180.0, 400.0);
+        final double size = math.min(
+          personH,
+          (c.maxWidth * 0.94).clamp(200.0, 380.0),
+        );
+        return Stack(
+          children: <Widget>[
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              height: personH,
+              child: Center(child: _person(size)),
+            ),
+            Positioned(
+              top: personH + 6,
+              left: 36,
+              right: 36,
+              bottom: 10,
+              child: Align(
+                alignment: Alignment.topLeft,
+                // 小屏上三行加上间距会比剩下的高度还高。宁可整体缩一点，
+                // 也别让「导出」那一行掉到屏幕外面去。
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.topLeft,
+                  child: SizedBox(width: c.maxWidth - 72, child: _texts()),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _person(double size) {
+    return AnimatedBuilder(
+      animation: _enter,
+      builder: (BuildContext context, Widget? child) {
+        final double v = _enter.value;
+        final double tIn = _seg(v, 0.00, 0.35, Curves.easeOutCubic);
+        final double tOut = _seg(v, 0.50, 0.66, Curves.easeInOutCubic);
+        // 退场只降到 22%：再暗就和背景糊成一片，看不出是个人了
+        final double opacity = (tIn * (1 - 0.78 * tOut)).clamp(0.0, 1.0);
+        // 往后退是变小。变大等于凑到眼前来，方向反了。
+        final double scale = 0.94 + 0.06 * tIn - 0.06 * tOut;
+        final double dy = (1 - tIn) * 30 - tOut * 26;
+        return Opacity(
+          opacity: opacity,
+          child: Transform.translate(
+            offset: Offset(0, dy),
+            child: Transform.scale(scale: scale, child: child),
+          ),
+        );
+      },
+      child: Image.asset(
+        'assets/portrait.webp',
+        width: size,
+        height: size,
+        fit: BoxFit.contain,
+        filterQuality: FilterQuality.medium,
       ),
     );
   }
 
-  Widget _row(
-    String word,
-    String note,
-    double dx,
-    double start,
-    double end,
-  ) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        _Reveal(
-          animation: _enter,
-          dx: dx,
-          dy: 0,
-          start: start,
-          end: end,
-          child: Text(
-            word,
-            style: const TextStyle(
-              fontSize: 31,
-              height: 1.15,
-              fontWeight: FontWeight.w600,
-              letterSpacing: 5,
-              color: Color(0xFFF3F3F6),
+  Widget _texts() {
+    return AnimatedBuilder(
+      animation: _enter,
+      builder: (BuildContext context, Widget? _) {
+        final double v = _enter.value;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            for (int i = 0; i < _items.length; i++) ...<Widget>[
+              if (i > 0) const SizedBox(height: 32),
+              _row(i, v),
+            ],
+          ],
+        );
+      },
+    );
+  }
+
+  /// 一行：大字先喊出来，小字晚半拍从下面浮上来。
+  Widget _row(int i, double v) {
+    // 0.56 起，每行错开 85ms 左右（0.085 × 2600）
+    final double start = 0.56 + i * 0.085;
+    // easeOutBack 会冲过头一点点，那一点回弹就是「弹出来」的手感
+    final double p = _seg(v, start, start + 0.18, Curves.easeOutBack);
+    return Transform.translate(
+      offset: Offset(0, (1 - p) * 18),
+      child: Opacity(
+        opacity: p.clamp(0.0, 1.0),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Text(
+              _items[i].$1,
+              style: const TextStyle(
+                fontSize: 31,
+                height: 1.15,
+                fontWeight: FontWeight.w600,
+                letterSpacing: 5,
+                color: Color(0xFFF3F3F6),
+              ),
             ),
-          ),
-        ),
-        const SizedBox(height: 10),
-        // 小字比大字晚一点、从下方浮上来：先喊出来，再低声解释
-        _Reveal(
-          animation: _enter,
-          dy: 12,
-          start: math.min(start + 0.10, 0.9),
-          end: math.min(end + 0.12, 1),
-          child: Text(
-            note,
-            style: const TextStyle(
-              fontSize: 13,
-              height: 1.6,
-              letterSpacing: 0.4,
-              color: Color(0x8CF3F3F6),
+            const SizedBox(height: 10),
+            Text(
+              _items[i].$2,
+              style: const TextStyle(
+                fontSize: 13,
+                height: 1.6,
+                letterSpacing: 0.4,
+                color: Color(0x8CF3F3F6),
+              ),
             ),
-          ),
+          ],
         ),
-      ],
+      ),
     );
   }
 }

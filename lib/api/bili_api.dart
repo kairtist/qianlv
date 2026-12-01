@@ -21,11 +21,15 @@ class VideoPart {
   /// B 站原始分 P 序号（从 1 开始）
   final int index;
 
+  /// 这一 P 自己的简介。多数投稿是空的，空的时候用整个视频的简介兜底。
+  final String desc;
+
   const VideoPart({
     required this.title,
     required this.cid,
     required this.duration,
     this.index = 1,
+    this.desc = '',
   });
 }
 
@@ -36,6 +40,10 @@ class VideoDetail {
   final String title;
   final String author;
   final String cover;
+
+  /// 整个视频的简介原文
+  final String desc;
+
   final List<VideoPart> parts;
 
   /// 链接里带的 ?p=3 指定的那一 P。没有就是 null。
@@ -48,6 +56,7 @@ class VideoDetail {
     required this.author,
     required this.cover,
     required this.parts,
+    this.desc = '',
     this.preferredIndex,
   });
 
@@ -77,6 +86,8 @@ class VideoDetail {
         cover: cover,
         duration: p.duration,
         addedAt: now,
+        // 分 P 自己写了简介就用它，没写就用整个视频的
+        desc: p.desc.trim().isNotEmpty ? p.desc : desc,
       );
     }).toList();
   }
@@ -242,6 +253,7 @@ class BiliApi {
     if (detail == null) throw BiliException('视频不存在或已被删除');
 
     final pages = (detail['pages'] as List?) ?? const <dynamic>[];
+    final totalDesc = detail['desc']?.toString() ?? '';
     final parts = <VideoPart>[];
     for (var i = 0; i < pages.length; i++) {
       final page = pages[i];
@@ -252,6 +264,7 @@ class BiliApi {
           cid: (page['cid'] as num?)?.toInt() ?? 0,
           duration: (page['duration'] as num?)?.toInt() ?? 0,
           index: (page['page'] as num?)?.toInt() ?? (i + 1),
+          desc: page['desc']?.toString() ?? '',
         ),
       );
     }
@@ -263,6 +276,7 @@ class BiliApi {
           cid: (detail['cid'] as num?)?.toInt() ?? 0,
           duration: (detail['duration'] as num?)?.toInt() ?? 0,
           index: 1,
+          desc: totalDesc,
         ),
       );
     }
@@ -274,6 +288,7 @@ class BiliApi {
       title: _cleanTitle(detail['title']?.toString() ?? '未命名'),
       author: (owner is Map ? owner['name']?.toString() : null) ?? '未知 UP 主',
       cover: _normalizeCover(detail['pic']?.toString() ?? ''),
+      desc: totalDesc,
       parts: parts.where((p) => p.cid != 0).toList(),
       preferredIndex: _pageParam(text),
     );

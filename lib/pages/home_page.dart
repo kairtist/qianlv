@@ -12,6 +12,7 @@ import '../widgets/mini_player.dart';
 import '../widgets/playlist_picker.dart';
 import '../widgets/rename_dialog.dart';
 import '../widgets/track_tile.dart';
+import '../widgets/track_info_sheet.dart';
 import 'search_page.dart';
 import 'settings_page.dart';
 
@@ -930,19 +931,29 @@ class _HomePageState extends State<HomePage> {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: <Widget>[
-          Container(
-            width: 92,
-            height: 92,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: AppColors.accent.withValues(alpha: 0.12),
+          if (libraryEmpty)
+            // 一次都没存过歌时才会看到，是全 app 最空的一屏，放她正合适。
+            // 歌单空、缓存空那两种是局部状态，还用图标，别抢戏。
+            Image.asset(
+              'assets/portrait.webp',
+              width: 168,
+              height: 168,
+              fit: BoxFit.contain,
+            )
+          else
+            Container(
+              width: 92,
+              height: 92,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: AppColors.accent.withValues(alpha: 0.12),
+              ),
+              child: Icon(
+                Icons.graphic_eq_rounded,
+                size: 40,
+                color: AppColors.accent,
+              ),
             ),
-            child: Icon(
-              Icons.graphic_eq_rounded,
-              size: 40,
-              color: AppColors.accent,
-            ),
-          ),
           const SizedBox(height: 22),
           Text(
             libraryEmpty ? '还没有音频' : (_cachedOnly ? '还没有缓存' : '这个歌单还是空的'),
@@ -1010,6 +1021,26 @@ class _HomePageState extends State<HomePage> {
                   ),
                 ),
                 Container(height: 1, color: AppColors.line),
+                ListTile(
+                  leading: Icon(
+                    Icons.info_outline_rounded,
+                    color: AppColors.textPrimary,
+                  ),
+                  title: Text('详情', style: AppText.trackTitle),
+                  subtitle: Text(
+                    '完整标题、音质、BV 号',
+                    style: AppText.caption,
+                  ),
+                  onTap: () async {
+                    Navigator.pop(sheetContext);
+                    // 等菜单收完再弹，两个面板叠着会闪一下
+                    await Future<void>.delayed(
+                      const Duration(milliseconds: 180),
+                    );
+                    if (!mounted) return;
+                    showTrackInfoSheet(context, scope, track);
+                  },
+                ),
                 ListTile(
                   leading: Icon(
                     Icons.playlist_add_rounded,

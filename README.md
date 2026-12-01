@@ -158,9 +158,9 @@ lib/
 三个站任选，失效就换下一个：
 
 ```
-https://ghfast.top/https://github.com/kairtist/qianlv/releases/latest/download/qianlv-v1.4.1.apk
-https://gh-proxy.com/https://github.com/kairtist/qianlv/releases/latest/download/qianlv-v1.4.1.apk
-https://ghproxy.net/https://github.com/kairtist/qianlv/releases/latest/download/qianlv-v1.4.1.apk
+https://ghfast.top/https://github.com/kairtist/qianlv/releases/latest/download/qianlv-v1.6.1.apk
+https://gh-proxy.com/https://github.com/kairtist/qianlv/releases/latest/download/qianlv-v1.6.1.apk
+https://ghproxy.net/https://github.com/kairtist/qianlv/releases/latest/download/qianlv-v1.6.1.apk
 ```
 
 应用内的「检查更新」已经内置这三个前缀，不用手动拼。

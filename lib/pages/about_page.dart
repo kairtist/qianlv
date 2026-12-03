@@ -173,8 +173,122 @@ class AboutPage extends StatelessWidget {
               ),
             ),
           ),
+
+          // 打赏入口：不做按钮、不做图标、不提醒，就三行小字躺在最底下。
+          // 二维码不常驻——码一摆出来，这页就从「关于」变成「收钱的地方」了。
+          // 第三行是唯一的「可点」提示，用虚线代替按钮：像注释里的链接，
+          // 一眼知道能戳，又不至于把这一页变成收款页。
+          const SizedBox(height: 24),
+          Center(
+            child: InkWell(
+              borderRadius: BorderRadius.circular(12),
+              onTap: () => _showDonate(context),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 8,
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    Text(
+                      '才……才没有想要打赏呢！',
+                      textAlign: TextAlign.center,
+                      style: AppText.caption.copyWith(
+                        fontSize: 12,
+                        letterSpacing: 0.4,
+                        color: AppColors.textSecondary.withValues(alpha: 0.8),
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      '反正点进去，也只能得到我的爱',
+                      textAlign: TextAlign.center,
+                      style: AppText.caption.copyWith(
+                        fontSize: 11.5,
+                        letterSpacing: 0.4,
+                        color: AppColors.accent.withValues(alpha: 0.5),
+                      ),
+                    ),
+                    const SizedBox(height: 5),
+                    Text(
+                      '（这里可以点的哦…）',
+                      textAlign: TextAlign.center,
+                      style: AppText.caption.copyWith(
+                        fontSize: 10.5,
+                        letterSpacing: 0.3,
+                        color: AppColors.accent.withValues(alpha: 0.62),
+                        decoration: TextDecoration.underline,
+                        decorationStyle: TextDecorationStyle.dashed,
+                        decorationColor:
+                            AppColors.accent.withValues(alpha: 0.45),
+                        decorationThickness: 1,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
         ],
       ),
+    );
+  }
+
+  /// 赞赏码弹层。
+  ///
+  /// 微信的赞赏码只能在聊天里长按识别，App 里显示的图长按没有菜单，
+  /// 所以底下必须写清楚「截图 + 扫一扫 → 相册」，不然用户会一直按。
+  void _showDonate(BuildContext context) {
+    showDialog<void>(
+      context: context,
+      barrierColor: Colors.black.withValues(alpha: 0.55),
+      builder: (BuildContext ctx) {
+        return Dialog(
+          backgroundColor: Colors.transparent,
+          elevation: 0,
+          insetPadding: const EdgeInsets.symmetric(horizontal: 28),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 300),
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(12, 12, 12, 14),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFCFCFA),
+                borderRadius: BorderRadius.circular(22),
+                boxShadow: <BoxShadow>[
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.26),
+                    blurRadius: 30,
+                    offset: const Offset(0, 14),
+                  ),
+                ],
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(12),
+                    child: Image.asset(
+                      'assets/donate_code.png',
+                      fit: BoxFit.contain,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    '截图保存，用「扫一扫 → 相册」识别',
+                    textAlign: TextAlign.center,
+                    style: AppText.caption.copyWith(
+                      fontSize: 11.5,
+                      height: 1.5,
+                      color: const Color(0xFF8C8C8C),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }

@@ -25,6 +25,21 @@ jobs:
           channel: stable
           cache: true
 
+      - name: 还原签名文件
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEY_PROPERTIES: ${{ secrets.KEY_PROPERTIES }}
+        run: |
+          # keystore 和 key.properties 不进仓库，构建前从 secret 还原。
+          # 缺 secret 时直接跳过：至少能出一个未签名包，不至于整个构建挂掉。
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "没有签名 secret，跳过（产物将未签名）"
+            exit 0
+          fi
+          echo "$KEYSTORE_B64" | base64 -d > android/biyin-release.jks
+          printf '%s\n' "$KEY_PROPERTIES" > android/key.properties
+          ls -l android/biyin-release.jks android/key.properties
+
       - name: 拉取依赖
         run: flutter pub get
 

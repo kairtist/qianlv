@@ -114,6 +114,9 @@ class _HomePageState extends State<HomePage> {
     return ListenableBuilder(
       listenable: Listenable.merge(<Listenable>[
         scope.library,
+        // 试听列表也得听：不然搜完点一首，切到「试听列表」还是空的，
+        // 因为没人在它变化时重建这一页。
+        scope.audition,
         scope.player,
         scope.downloads,
         scope.playlists,

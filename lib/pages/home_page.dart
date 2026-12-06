@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../app.dart';
+import '../data/audition_store.dart';
 import '../models/playlist.dart';
 import '../models/track.dart';
 import '../theme.dart';
@@ -80,6 +81,10 @@ class _HomePageState extends State<HomePage> {
   }
 
   List<Track> _tracksOf(AppScope scope) {
+    // 试听列表是独立的一份：里面的歌可能还没收藏，库里根本没有
+    if (_playlistId == AuditionStore.specialId) {
+      return scope.audition.all;
+    }
     final selected = _playlistId == null
         ? null
         : scope.playlists.byId(_playlistId!);
@@ -96,7 +101,10 @@ class _HomePageState extends State<HomePage> {
     return result;
   }
 
-  bool get _canReorder => !_cachedOnly && !_selecting;
+  bool get _canReorder =>
+      !_cachedOnly &&
+      !_selecting &&
+      _playlistId != AuditionStore.specialId;
 
   // ---------- 构建 ----------
 
@@ -270,9 +278,12 @@ class _HomePageState extends State<HomePage> {
   }
 
   Widget _subtitleRow(AppScope scope, int count) {
+    final inAudition = _playlistId == AuditionStore.specialId;
     final text = count == 0
-        ? '把 B 站视频变成你的私人电台'
-        : '$count 首 · ${formatBytes(scope.library.totalBytes)}';
+        ? (inAudition ? '搜一首听听，点开过的会留在这里' : '把 B 站视频变成你的私人电台')
+        : (inAudition
+              ? '$count 首 · 还没收藏，右上角可以转正'
+              : '$count 首 · ${formatBytes(scope.library.totalBytes)}');
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
       child: Text(text, style: AppText.caption),
@@ -461,6 +472,18 @@ class _HomePageState extends State<HomePage> {
                             selected: _playlistId == null,
                             onTap: () {
                               setState(() => _playlistId = null);
+                              Navigator.pop(sheetContext);
+                            },
+                          ),
+                          _switchRow(
+                            title: '试听列表',
+                            count: scope.audition.length,
+                            selected: _playlistId == AuditionStore.specialId,
+                            onTap: () {
+                              setState(() {
+                                _playlistId = AuditionStore.specialId;
+                                _cachedOnly = false;
+                              });
                               Navigator.pop(sheetContext);
                             },
                           ),
@@ -816,8 +839,9 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _batchRemove(AppScope scope, List<String> ids) async {
+    final inAudition = _playlistId == AuditionStore.specialId;
     final cached = ids
-        .map(scope.library.byId)
+        .map((id) => scope.library.byId(id) ?? scope.audition.byId(id))
         .whereType<Track>()
         .where((t) => t.isCached)
         .toList();
@@ -829,13 +853,18 @@ class _HomePageState extends State<HomePage> {
         builder: (dialogContext, setDialogState) => AlertDialog(
           backgroundColor: AppColors.surfaceHigh,
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
-          title: Text('从音频库移出？', style: AppText.sectionTitle),
+          title: Text(
+            inAudition ? '从试听列表移除？' : '从音频库移出？',
+            style: AppText.sectionTitle,
+          ),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
               Text(
-                '${ids.length} 首会从音频库和所有歌单里移除。',
+                inAudition
+                    ? '${ids.length} 首会从试听列表移除，收藏的歌不受影响。'
+                    : '${ids.length} 首会从音频库和所有歌单里移除。',
                 style: AppText.caption.copyWith(height: 1.6),
               ),
               if (cached.isNotEmpty) ...<Widget>[
@@ -889,12 +918,16 @@ class _HomePageState extends State<HomePage> {
     );
     if (ok != true) return;
     for (final id in ids) {
-      final track = scope.library.byId(id);
+      final track = scope.library.byId(id) ?? scope.audition.byId(id);
       if (deleteFile && track != null && track.isCached) {
         await scope.downloads.deleteFile(track);
       }
-      await scope.library.remove(id);
-      await scope.playlists.purgeTrack(id);
+      if (inAudition) {
+        await scope.audition.remove(id);
+      } else {
+        await scope.library.remove(id);
+        await scope.playlists.purgeTrack(id);
+      }
       scope.player.removeFromQueue(id);
     }
     if (!mounted) return;
@@ -1041,6 +1074,28 @@ class _HomePageState extends State<HomePage> {
                     showTrackInfoSheet(context, scope, track);
                   },
                 ),
+                if (scope.audition.contains(track.id) &&
+                    !scope.library.contains(track.id))
+                  ListTile(
+                    leading: Icon(
+                      Icons.library_add_rounded,
+                      color: AppColors.accent,
+                    ),
+                    title: Text('收藏到音频库', style: AppText.trackTitle),
+                    subtitle: Text(
+                      '从试听列表转正，之后出现在全部音频里',
+                      style: AppText.caption,
+                    ),
+                    onTap: () async {
+                      Navigator.pop(sheetContext);
+                      await scope.library.put(track);
+                      await scope.audition.remove(track.id);
+                      if (!mounted) return;
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text('已收藏「${track.displayTitle}」')),
+                      );
+                    },
+                  ),
                 ListTile(
                   leading: Icon(
                     Icons.playlist_add_rounded,
@@ -1140,7 +1195,13 @@ class _HomePageState extends State<HomePage> {
                     Icons.playlist_remove_rounded,
                     color: AppColors.textPrimary,
                   ),
-                  title: Text('从音频库移除', style: AppText.trackTitle),
+                  title: Text(
+                    scope.audition.contains(track.id) &&
+                            !scope.library.contains(track.id)
+                        ? '从试听列表移除'
+                        : '从音频库移除',
+                    style: AppText.trackTitle,
+                  ),
                   subtitle: Text('可选择是否同时删掉音频文件', style: AppText.caption),
                   onTap: () {
                     Navigator.pop(sheetContext);
@@ -1156,6 +1217,9 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _confirmRemove(AppScope scope, Track track) async {
+    final inAudition =
+        scope.audition.contains(track.id) &&
+        !scope.library.contains(track.id);
     var deleteFile = false;
     final ok = await showDialog<bool>(
       context: context,
@@ -1165,7 +1229,10 @@ class _HomePageState extends State<HomePage> {
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(22),
           ),
-          title: Text('从音频库移除？', style: AppText.sectionTitle),
+          title: Text(
+            inAudition ? '从试听列表移除？' : '从音频库移除？',
+            style: AppText.sectionTitle,
+          ),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1230,8 +1297,12 @@ class _HomePageState extends State<HomePage> {
     );
     if (ok != true) return;
     if (deleteFile) await scope.downloads.deleteFile(track);
-    await scope.library.remove(track.id);
-    await scope.playlists.purgeTrack(track.id);
+    if (inAudition) {
+      await scope.audition.remove(track.id);
+    } else {
+      await scope.library.remove(track.id);
+      await scope.playlists.purgeTrack(track.id);
+    }
     scope.player.removeFromQueue(track.id);
   }
 }

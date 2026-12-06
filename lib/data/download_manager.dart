@@ -9,6 +9,7 @@ import '../api/bili_api.dart';
 import '../models/audio_quality.dart';
 import '../models/track.dart';
 import 'app_settings.dart';
+import 'audition_store.dart';
 import 'library_store.dart';
 
 /// 下载 + 本地缓存。
@@ -18,11 +19,13 @@ import 'library_store.dart';
 class DownloadManager extends ChangeNotifier {
   final BiliApi api;
   final LibraryStore library;
+  final AuditionStore audition;
   final AppSettings settings;
 
   DownloadManager({
     required this.api,
     required this.library,
+    required this.audition,
     required this.settings,
   }) {
     _dio = Dio(
@@ -61,7 +64,7 @@ class DownloadManager extends ChangeNotifier {
     }
 
     // 修正脏数据：文件被系统清掉了，但状态还写着“已下载”
-    for (final track in library.all) {
+    for (final track in <Track>[...library.all, ...audition.all]) {
       final name = track.fileName;
       if (name == null) continue;
       if (!File('${_dir.path}/$name').existsSync()) {
@@ -69,7 +72,7 @@ class DownloadManager extends ChangeNotifier {
           ..fileName = null
           ..fileSize = 0
           ..status = TrackStatus.idle;
-        await library.put(track);
+        await _saveTrack(track);
       }
     }
   }
@@ -82,9 +85,24 @@ class DownloadManager extends ChangeNotifier {
   File fileOf(Track track) =>
       File('${_dir.path}/${track.fileName ?? '${track.id}.m4a'}');
 
+  /// 按 id 找曲目：先音频库，再试听列表。
+  Track? trackOf(String id) => library.byId(id) ?? audition.byId(id);
+
+  /// 写回曲目状态。
+  ///
+  /// 曲目可能只在试听列表里（搜出来直接听、还没收藏）。这里不判一下，
+  /// 缓存完成的回调会把它顺手塞进音频库——「试听」就变成了「已收藏」。
+  Future<void> _saveTrack(Track track) async {
+    if (!library.contains(track.id) && audition.contains(track.id)) {
+      await audition.put(track);
+    } else {
+      await library.put(track);
+    }
+  }
+
   /// 等待某首歌下载完成。返回 false 表示失败/超时。
   Future<bool> waitFor(String id) {
-    final existing = library.byId(id);
+    final existing = trackOf(id);
     if (existing != null && existing.isCached) {
       return Future<bool>.value(true);
     }
@@ -106,7 +124,7 @@ class DownloadManager extends ChangeNotifier {
 
     _progress[track.id] = 0.0;
     track.status = TrackStatus.downloading;
-    await library.put(track);
+    await _saveTrack(track);
 
     _queue.add(track);
     notifyListeners();
@@ -221,7 +239,7 @@ class DownloadManager extends ChangeNotifier {
         ..fileSize = target.lengthSync()
         ..audioId = stream.id
         ..status = TrackStatus.ready;
-      await library.put(track);
+      await _saveTrack(track);
       success = true;
       // 下载完检查一次容量，超限就删最旧的
       await enforceLimit(keepId: track.id);
@@ -231,7 +249,7 @@ class DownloadManager extends ChangeNotifier {
       final old = track.fileName;
       final stillThere = old != null && File('${_dir.path}/$old').existsSync();
       track.status = stillThere ? TrackStatus.ready : TrackStatus.failed;
-      await library.put(track);
+      await _saveTrack(track);
       debugPrint('下载失败 ${track.id}: $error');
     } finally {
       _progress.remove(track.id);
@@ -287,7 +305,7 @@ class DownloadManager extends ChangeNotifier {
       ..fileName = null
       ..fileSize = 0
       ..status = TrackStatus.idle;
-    await library.put(track);
+    await _saveTrack(track);
   }
 
   /// 清空所有缓存文件，保留收藏列表

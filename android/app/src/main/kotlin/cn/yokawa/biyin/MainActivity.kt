@@ -16,6 +16,7 @@ import android.os.Build
 import android.os.Environment
 import android.provider.DocumentsContract
 import android.provider.MediaStore
+import android.provider.OpenableColumns
 import android.provider.Settings
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
@@ -36,6 +37,10 @@ class MainActivity : AudioServiceActivity() {
     private val channelName = "cn.yokawa.biyin/export"
     private val requestTree = 41201
     private var pendingResult: MethodChannel.Result? = null
+
+    /// 选备份文件（导入用）。和「选文件夹」分开，因为两个选择器不能同时弹。
+    private val requestJson = 41202
+    private var pendingJson: MethodChannel.Result? = null
 
     private val systemChannelName = "cn.yokawa.biyin/system"
     private val requestNotify = 41301
@@ -221,6 +226,33 @@ class MainActivity : AudioServiceActivity() {
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "pickFolder" -> pickFolder(result)
+                    "pickJson" -> pickJson(result)
+                    "readText" -> {
+                        val uri = call.argument<String>("uri")
+                        if (uri.isNullOrBlank()) {
+                            result.error("bad_args", "路径为空", null)
+                        } else {
+                            try {
+                                result.success(readText(uri))
+                            } catch (e: Exception) {
+                                result.error("read_failed", e.message, null)
+                            }
+                        }
+                    }
+                    "writeText" -> {
+                        val tree = call.argument<String>("treeUri")
+                        val name = call.argument<String>("name")
+                        val text = call.argument<String>("text")
+                        if (tree == null || name == null || text == null) {
+                            result.error("bad_args", "参数不完整", null)
+                        } else {
+                            try {
+                                result.success(writeText(tree, name, text))
+                            } catch (e: Exception) {
+                                result.error("write_failed", e.message, null)
+                            }
+                        }
+                    }
                     "copyFile" -> {
                         val tree = call.argument<String>("treeUri")
                         val path = call.argument<String>("path")
@@ -604,6 +636,17 @@ class MainActivity : AudioServiceActivity() {
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == requestJson) {
+            val result = pendingJson
+            pendingJson = null
+            val uri = if (resultCode == Activity.RESULT_OK) data?.data else null
+            if (uri == null) {
+                result?.success(null)
+                return
+            }
+            result?.success(mapOf("uri" to uri.toString(), "name" to queryName(uri)))
+            return
+        }
         if (requestCode == requestTree) {
             val result = pendingResult
             pendingResult = null
@@ -624,6 +667,77 @@ class MainActivity : AudioServiceActivity() {
             return
         }
         super.onActivityResult(requestCode, resultCode, data)
+    }
+
+    /** 选一个 JSON 备份文件。返回 {uri, name}，取消返回 null。 */
+    private fun pickJson(result: MethodChannel.Result) {
+        if (pendingJson != null) {
+            result.error("busy", "上一次选择还没结束", null)
+            return
+        }
+        pendingJson = result
+        // 不限定 mime：各家文件管理器对 .json 的判定不一致，
+        // 有的报 application/json，有的报 octet-stream，限定死了会选不到。
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+            putExtra(
+                Intent.EXTRA_MIME_TYPES,
+                arrayOf("application/json", "text/plain", "application/octet-stream"),
+            )
+        }
+        try {
+            startActivityForResult(intent, requestJson)
+        } catch (e: Exception) {
+            pendingJson = null
+            result.error("no_picker", e.message, null)
+        }
+    }
+
+    private fun queryName(uri: Uri): String {
+        return try {
+            contentResolver.query(
+                uri,
+                arrayOf(OpenableColumns.DISPLAY_NAME),
+                null,
+                null,
+                null,
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) cursor.getString(0) ?: "" else ""
+            } ?: ""
+        } catch (_: Exception) {
+            ""
+        }
+    }
+
+    /** 读文本。上限 16MB——备份再大也不该到这个量级，超了多半是选错了文件。 */
+    private fun readText(uriStr: String): String {
+        val uri = Uri.parse(uriStr)
+        val input = contentResolver.openInputStream(uri)
+            ?: throw IllegalStateException("打不开这个文件")
+        input.use {
+            val bytes = it.readBytes()
+            require(bytes.size <= 16 * 1024 * 1024) { "文件太大了，不像是千律的备份" }
+            return bytes.toString(Charsets.UTF_8)
+        }
+    }
+
+    /** 在用户授权的目录下写一个文本文件，同名先删，返回新文件的 uri。 */
+    private fun writeText(treeUriStr: String, name: String, text: String): String {
+        val treeUri = Uri.parse(treeUriStr)
+        val parentDocId = DocumentsContract.getTreeDocumentId(treeUri)
+        val parent = DocumentsContract.buildDocumentUriUsingTree(treeUri, parentDocId)
+        deleteExisting(treeUri, parentDocId, name)
+        val newUri = DocumentsContract.createDocument(
+            contentResolver,
+            parent,
+            "application/json",
+            name,
+        ) ?: throw IllegalStateException("无法在目标文件夹创建文件")
+        contentResolver.openOutputStream(newUri)?.use {
+            it.write(text.toByteArray(Charsets.UTF_8))
+        } ?: throw IllegalStateException("无法写入目标文件夹")
+        return newUri.toString()
     }
 
     private fun copyFile(treeUriStr: String, path: String, name: String): String {

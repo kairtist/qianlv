@@ -8,6 +8,7 @@ import 'app.dart';
 import 'audio/audio_handler.dart';
 import 'audio/player_engine.dart';
 import 'data/app_settings.dart';
+import 'data/audition_store.dart';
 import 'data/auth_store.dart';
 import 'data/download_manager.dart';
 import 'data/library_store.dart';
@@ -35,6 +36,9 @@ Future<void> main() async {
   final playlists = PlaylistStore();
   await playlists.init();
 
+  final audition = AuditionStore();
+  await audition.init();
+
   final settings = AppSettings();
   await settings.init();
 
@@ -46,6 +50,7 @@ Future<void> main() async {
   final downloads = DownloadManager(
     api: api,
     library: library,
+    audition: audition,
     settings: settings,
   );
   await downloads.init();
@@ -152,6 +157,7 @@ Future<void> main() async {
       api: api,
       library: library,
       playlists: playlists,
+      audition: audition,
       settings: settings,
       auth: auth,
       downloads: downloads,

@@ -152,4 +152,43 @@ class LibraryStore extends ChangeNotifier {
     await _box.clear();
     notifyListeners();
   }
+
+  /// 导入备份里的曲目。返回（新增, 跳过）。
+  ///
+  /// [clearFirst] 为 true 时先清空音频库。
+  /// 合并模式下已存在的曲目一律跳过：本地那份可能带着下载标记、改过的歌名，
+  /// 用备份覆盖等于把缓存状态抹掉——备份只是备份，不该反过来吃掉现状。
+  Future<(int, int)> restore(
+    Iterable<Track> tracks, {
+    bool clearFirst = false,
+  }) async {
+    if (clearFirst) await _box.clear();
+
+    final map = <String, dynamic>{};
+    final ids = <String>[];
+    var skipped = 0;
+    for (final track in tracks) {
+      if (track.id.isEmpty) continue;
+      if (_box.containsKey(track.id)) {
+        skipped++;
+        continue;
+      }
+      map[track.id] = track.toJson();
+      ids.add(track.id);
+    }
+    if (map.isNotEmpty) await _box.putAll(map);
+
+    // 把备份里的顺序固化成顺序表：用户按自己熟悉的次序排过，
+    // 导入之后不该被 addedAt 重新洗一遍。
+    if (ids.isNotEmpty) {
+      final order = _order;
+      final known = order.toSet();
+      final fresh = ids.where(known.add).toList();
+      if (fresh.isNotEmpty) {
+        await _saveOrder(<String>[...fresh, ...order]);
+      }
+    }
+    notifyListeners();
+    return (ids.length, skipped);
+  }
 }

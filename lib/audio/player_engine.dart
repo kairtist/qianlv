@@ -243,7 +243,7 @@ class PlayerEngine extends ChangeNotifier {
       await downloads.enqueue(track);
       await waiting;
       if (token != _loadToken) return;
-      final latest = downloads.library.byId(track.id);
+      final latest = downloads.trackOf(track.id);
       if (latest == null || !latest.isCached) {
         loading = false;
         error = '缓存失败，先回到上一首';
@@ -330,7 +330,7 @@ class PlayerEngine extends ChangeNotifier {
       return;
     }
 
-    final refreshed = downloads.library.byId(track.id);
+    final refreshed = downloads.trackOf(track.id);
     if (refreshed == null) {
       notifyListeners();
       return;

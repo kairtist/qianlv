@@ -329,4 +329,83 @@ class AppSettings extends ChangeNotifier {
   Future<void> setLastGoodMirror(String prefix) async {
     await _box.put('lastGoodMirror', prefix);
   }
+
+  // ---------- 备份 ----------
+
+  /// 会被写进备份的设置键。
+  ///
+  /// 只收「用户调过、换台手机也还想保留」的项。上次播放位置、
+  /// 免责声明是否同意、更新检查缓存都排除——导入一份旧备份，
+  /// 不该让人重看引导，也不该把「已同意」这种一次性状态带过去。
+  static const List<String> backupKeys = <String>[
+    'accentIndex',
+    'themeMode',
+    'oledBlack',
+    'compactList',
+    'concurrency',
+    'autoCache',
+    'cacheLimitMb',
+    'audioQuality',
+    'defaultRepeat',
+    'pauseOnUnplug',
+    'detailBlur',
+    'playSpeed',
+    'searchHistoryEnabled',
+    'searchHistory',
+    'sleepMinutes',
+    'resumeLast',
+    'autoCheckUpdate',
+  ];
+
+  /// 导出当前设置（只取 [backupKeys] 里真正有值的）。
+  Map<String, dynamic> exportBackup() {
+    final data = <String, dynamic>{};
+    for (final key in backupKeys) {
+      final value = _box.get(key);
+      if (value != null) data[key] = value;
+    }
+    return data;
+  }
+
+  /// 从备份写回设置，返回成功写入的项数。
+  ///
+  /// 逐项校验：类型不对、超出范围的值直接丢掉。宁可少恢复一项，
+  /// 也不能让一份手改过的 json 把音质写成 99 档、把倍速写成 NaN。
+  Future<int> importBackup(Map<String, dynamic> data) async {
+    var applied = 0;
+    for (final key in backupKeys) {
+      final value = data[key];
+      if (value == null) continue;
+
+      Object? safe;
+      if (key == 'accentIndex') {
+        if (value is num) safe = value.toInt().clamp(0, accents.length - 1);
+      } else if (key == 'themeMode') {
+        if (value is num) safe = value.toInt().clamp(0, 2);
+      } else if (key == 'concurrency') {
+        if (value is num) safe = value.toInt().clamp(1, 3);
+      } else if (key == 'cacheLimitMb') {
+        if (value is num) safe = value.toInt() < 0 ? 0 : value.toInt();
+      } else if (key == 'defaultRepeat') {
+        if (value is num) safe = value.toInt().clamp(0, 2);
+      } else if (key == 'playSpeed') {
+        if (value is num) safe = value.toDouble().clamp(0.5, 2.0);
+      } else if (key == 'sleepMinutes') {
+        if (value is num) safe = value.toInt().clamp(1, 600);
+      } else if (key == 'audioQuality') {
+        if (value is num) safe = value.toInt().clamp(0, 2);
+      } else if (key == 'searchHistory') {
+        if (value is List) {
+          safe = value.map((e) => '$e').take(_historyMax).toList();
+        }
+      } else if (value is bool || value is String) {
+        safe = value;
+      }
+      if (safe == null) continue;
+      await _box.put(key, safe);
+      applied++;
+    }
+    if (applied > 0) notifyListeners();
+    return applied;
+  }
 }

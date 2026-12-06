@@ -1088,7 +1088,11 @@ class _HomePageState extends State<HomePage> {
                     ),
                     onTap: () async {
                       Navigator.pop(sheetContext);
-                      await scope.library.put(track);
+                      // 列表里这条可能是缓存完成前的旧快照，
+                      // 换回下载器里最新的那条再入库，缓存状态才不会丢
+                      final latest =
+                          scope.downloads.trackOf(track.id) ?? track;
+                      await scope.library.put(latest);
                       await scope.audition.remove(track.id);
                       if (!mounted) return;
                       ScaffoldMessenger.of(context).showSnackBar(

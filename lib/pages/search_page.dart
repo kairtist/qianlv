@@ -223,17 +223,22 @@ class _SearchViewState extends State<SearchView>
       final tracks = await _resolveTracks(item, closeDialog);
       if (tracks == null) return;
       final first = tracks.first;
-      final owned = scope.library.byId(first.id);
-      if (owned == null) {
-        await scope.audition.putAll(tracks);
+      // 已经在库里或试听列表里的，直接播本地那一份。它身上带着缓存状态，
+      // 换成刚解析出来的新对象，播放引擎会以为没下过，白白再下一次。
+      final local = scope.downloads.trackOf(first.id);
+      if (local != null) {
+        final fromList = scope.library.contains(first.id)
+            ? scope.library.all
+            : scope.audition.all;
         closeDialog();
         if (!mounted) return;
-        await scope.player.playTrack(first, from: scope.audition.all);
-      } else {
-        closeDialog();
-        if (!mounted) return;
-        await scope.player.playTrack(owned, from: scope.library.all);
+        await scope.player.playTrack(local, from: fromList);
+        return;
       }
+      await scope.audition.putAll(tracks);
+      closeDialog();
+      if (!mounted) return;
+      await scope.player.playTrack(first, from: scope.audition.all);
     } on BiliException catch (e) {
       messenger.showSnackBar(SnackBar(content: Text(e.message)));
     } catch (_) {
@@ -256,13 +261,22 @@ class _SearchViewState extends State<SearchView>
     try {
       final tracks = await _resolveTracks(item, closeDialog);
       if (tracks == null) return;
-      await scope.library.putAll(tracks);
+
+      // _resolveTracks 给的是「刚搜到的那一份」，身上没有任何本地缓存状态。
+      // 如果这首歌已经在试听列表里下完了，直接用它会得到一条 isCached=false
+      // 的记录——播放时又从头下一遍，看起来就像「收藏之后重新缓存了一次」。
+      // 所以先换回本地那份（下载器里最新、带 filePath 的那一条）。
+      final merged = <Track>[
+        for (final track in tracks) scope.downloads.trackOf(track.id) ?? track,
+      ];
+
+      await scope.library.putAll(merged);
       // 已经躺在试听列表里的，收藏之后就摘掉，不然两边各有一份
-      for (final track in tracks) {
+      for (final track in merged) {
         await scope.audition.remove(track.id);
       }
       if (cache) {
-        for (final track in tracks) {
+        for (final track in merged) {
           await scope.downloads.enqueue(track);
         }
       }
@@ -702,15 +716,27 @@ class _SearchViewState extends State<SearchView>
                     ],
                   ),
                 ),
-                const SizedBox(width: 2),
-                IconButton(
-                  onPressed: () => _menu(item),
-                  tooltip: '更多',
-                  visualDensity: VisualDensity.compact,
-                  icon: Icon(
-                    Icons.more_vert_rounded,
-                    size: 19,
-                    color: AppColors.textSecondary.withValues(alpha: 0.75),
+                const SizedBox(width: 4),
+                // 三点：图标看着小，但热区给到 56×66（和封面同高）。
+                // compact 会把它压到 40 左右，手指一歪就落到整行上直接播放，
+                // 所以这里反过来放大，让「点空」不成立。
+                SizedBox(
+                  width: 56,
+                  height: 66,
+                  child: IconButton(
+                    onPressed: () => _menu(item),
+                    tooltip: '更多',
+                    padding: EdgeInsets.zero,
+                    splashRadius: 28,
+                    constraints: const BoxConstraints.tightFor(
+                      width: 56,
+                      height: 66,
+                    ),
+                    icon: Icon(
+                      Icons.more_vert_rounded,
+                      size: 22,
+                      color: AppColors.textSecondary.withValues(alpha: 0.85),
+                    ),
                   ),
                 ),
               ],

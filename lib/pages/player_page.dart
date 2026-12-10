@@ -896,7 +896,7 @@ class _PlayerPageState extends State<PlayerPage>
       PlayerPlayMode.sequence => Icons.repeat_rounded,
     };
     final inAnyPlaylist = scope.playlists.playlistIdsOf(track.id).isNotEmpty;
-    final sleep = player.sleepActive;
+    final sleep = player.sleepActive || player.stopAfterCurrent;
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 22),
@@ -917,7 +917,7 @@ class _PlayerPageState extends State<PlayerPage>
             },
           ),
           _SmallControl(
-            icon: sleep ? Icons.bedtime_rounded : Icons.bedtime_outlined,
+            icon: sleep ? Icons.alarm_rounded : Icons.alarm_outlined,
             size: 24,
             active: sleep,
             onTap: () => _showSleepSheet(scope),
@@ -1082,6 +1082,7 @@ class _PlayerPageState extends State<PlayerPage>
     final controller = TextEditingController(
       text: '${scope.settings.sleepMinutes}',
     );
+    final player = scope.player;
 
     await showModalBottomSheet<void>(
       context: context,
@@ -1091,107 +1092,144 @@ class _PlayerPageState extends State<PlayerPage>
         borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
       ),
       builder: (sheetContext) {
-        return Padding(
-          padding: EdgeInsets.only(
-            bottom: MediaQuery.viewInsetsOf(sheetContext).bottom,
-          ),
-          child: SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 10, 20, 18),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  const Center(child: SheetHandle()),
-                  Text('睡眠定时', style: AppText.sectionTitle),
-                  const SizedBox(height: 4),
-                  Text(
-                    scope.player.sleepActive
-                        ? '正在计时，还剩 ${_remainingLabel(scope.player.sleepRemaining)}'
-                        : '到点后音量慢慢降下来，再暂停播放',
-                    style: AppText.caption,
-                  ),
-                  const SizedBox(height: 18),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.center,
+        // 勾选框改的是 player 的状态，弹层本身不会重建，所以套一层
+        // StatefulBuilder，勾一下立刻能看见它变成「已勾」。
+        return StatefulBuilder(
+          builder: (sheetContext, setSheetState) {
+            final counting = player.sleepActive;
+            final afterCurrent = player.stopAfterCurrent;
+            final subtitle = afterCurrent
+                ? '播完当前这首就停，不再往下播'
+                : counting
+                ? '正在计时，还剩 ${_remainingLabel(player.sleepRemaining)}'
+                : '到点后音量慢慢降下来，再暂停播放';
+
+            return Padding(
+              padding: EdgeInsets.only(
+                bottom: MediaQuery.viewInsetsOf(sheetContext).bottom,
+              ),
+              child: SafeArea(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 10, 20, 18),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: <Widget>[
-                      Expanded(
-                        child: TextField(
-                          controller: controller,
-                          autofocus: true,
-                          keyboardType: TextInputType.number,
-                          textAlign: TextAlign.center,
-                          inputFormatters: <TextInputFormatter>[
-                            FilteringTextInputFormatter.digitsOnly,
-                            LengthLimitingTextInputFormatter(3),
-                          ],
-                          style: AppText.trackTitle.copyWith(
-                            fontSize: 20,
-                            color: AppColors.textPrimary,
-                          ),
-                          cursorColor: AppColors.accent,
-                          decoration: InputDecoration(
-                            isDense: true,
-                            hintText: '30',
-                            hintStyle: AppText.caption.copyWith(fontSize: 20),
-                            helperText: '分钟，填多少都行',
-                            helperStyle: AppText.caption.copyWith(fontSize: 11),
-                            enabledBorder: UnderlineInputBorder(
-                              borderSide: BorderSide(color: AppColors.line),
-                            ),
-                            focusedBorder: UnderlineInputBorder(
-                              borderSide: BorderSide(
-                                color: AppColors.accent,
-                                width: 1.4,
-                              ),
-                            ),
-                          ),
-                          onTapOutside: (_) =>
-                              FocusScope.of(sheetContext).unfocus(),
+                      const Center(child: SheetHandle()),
+                      Text('定时关闭', style: AppText.sectionTitle),
+                      const SizedBox(height: 4),
+                      Text(subtitle, style: AppText.caption),
+                      const SizedBox(height: 6),
+                      CheckboxListTile(
+                        value: afterCurrent,
+                        onChanged: (value) {
+                          player.setStopAfterCurrent(value ?? false);
+                          setSheetState(() {});
+                        },
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        visualDensity: VisualDensity.compact,
+                        controlAffinity: ListTileControlAffinity.leading,
+                        activeColor: AppColors.accent,
+                        checkColor: Colors.white,
+                        title: Text(
+                          '播完这首歌就停',
+                          style: AppText.trackTitle.copyWith(fontSize: 14),
+                        ),
+                        subtitle: Text(
+                          '不按时间，这首放完自动停',
+                          style: AppText.caption.copyWith(fontSize: 11),
                         ),
                       ),
-                      const SizedBox(width: 16),
-                      Text('分钟', style: AppText.caption),
-                    ],
-                  ),
-                  const SizedBox(height: 20),
-                  FilledButton(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: AppColors.accent,
-                      foregroundColor: Colors.white,
-                      minimumSize: const Size.fromHeight(46),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(999),
+                      const SizedBox(height: 14),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: <Widget>[
+                          Expanded(
+                            child: TextField(
+                              controller: controller,
+                              autofocus: false,
+                              keyboardType: TextInputType.number,
+                              textAlign: TextAlign.center,
+                              inputFormatters: <TextInputFormatter>[
+                                FilteringTextInputFormatter.digitsOnly,
+                                LengthLimitingTextInputFormatter(3),
+                              ],
+                              style: AppText.trackTitle.copyWith(
+                                fontSize: 20,
+                                color: AppColors.textPrimary,
+                              ),
+                              cursorColor: AppColors.accent,
+                              decoration: InputDecoration(
+                                isDense: true,
+                                hintText: '30',
+                                hintStyle: AppText.caption.copyWith(
+                                  fontSize: 20,
+                                ),
+                                helperText: '分钟，填多少都行',
+                                helperStyle: AppText.caption.copyWith(
+                                  fontSize: 11,
+                                ),
+                                enabledBorder: UnderlineInputBorder(
+                                  borderSide: BorderSide(color: AppColors.line),
+                                ),
+                                focusedBorder: UnderlineInputBorder(
+                                  borderSide: BorderSide(
+                                    color: AppColors.accent,
+                                    width: 1.4,
+                                  ),
+                                ),
+                              ),
+                              onTapOutside: (_) =>
+                                  FocusScope.of(sheetContext).unfocus(),
+                            ),
+                          ),
+                          const SizedBox(width: 16),
+                          Text('分钟', style: AppText.caption),
+                        ],
                       ),
-                    ),
-                    onPressed: () {
-                      final minutes = int.tryParse(controller.text.trim()) ?? 0;
-                      if (minutes <= 0) return;
-                      scope.settings.setSleepMinutes(minutes);
-                      scope.player.startSleepTimer(Duration(minutes: minutes));
-                      Navigator.pop(sheetContext);
-                    },
-                    child: const Text('开始计时'),
-                  ),
-                  if (scope.player.sleepActive) ...<Widget>[
-                    const SizedBox(height: 6),
-                    Center(
-                      child: TextButton(
+                      const SizedBox(height: 20),
+                      FilledButton(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: AppColors.accent,
+                          foregroundColor: Colors.white,
+                          minimumSize: const Size.fromHeight(46),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                        ),
                         onPressed: () {
-                          scope.player.cancelSleepTimer();
+                          final minutes =
+                              int.tryParse(controller.text.trim()) ?? 0;
+                          if (minutes <= 0) return;
+                          scope.settings.setSleepMinutes(minutes);
+                          player.startSleepTimer(Duration(minutes: minutes));
                           Navigator.pop(sheetContext);
                         },
-                        child: Text(
-                          '关闭定时',
-                          style: TextStyle(color: AppColors.textSecondary),
-                        ),
+                        child: const Text('开始计时'),
                       ),
-                    ),
-                  ],
-                ],
+                      if (counting || afterCurrent) ...<Widget>[
+                        const SizedBox(height: 6),
+                        Center(
+                          child: TextButton(
+                            onPressed: () {
+                              player.cancelSleepTimer();
+                              player.setStopAfterCurrent(false);
+                              Navigator.pop(sheetContext);
+                            },
+                            child: Text(
+                              '关闭定时',
+                              style: TextStyle(color: AppColors.textSecondary),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
               ),
-            ),
-          ),
+            );
+          },
         );
       },
     );

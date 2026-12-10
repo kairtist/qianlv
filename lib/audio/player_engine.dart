@@ -73,13 +73,31 @@ class PlayerEngine extends ChangeNotifier {
   Timer? _sleepTimer;
   Duration? _sleepRemaining;
 
+  /// 「播完这首就停」：不按时间，等当前这首自然放完再收工
+  bool _stopAfterCurrent = false;
+
   bool get sleepActive => _sleepTimer != null;
 
+  bool get stopAfterCurrent => _stopAfterCurrent;
+
   Duration? get sleepRemaining => _sleepRemaining;
+
+  /// 两种定时互斥：同时开着的话，「还剩 12 分」和「播完这首」到底听谁的
+  /// 说不清楚，索性勾上一个就把另一个撤掉。
+  void setStopAfterCurrent(bool value) {
+    _stopAfterCurrent = value;
+    if (value) {
+      _sleepTimer?.cancel();
+      _sleepTimer = null;
+      _sleepRemaining = null;
+    }
+    notifyListeners();
+  }
 
   /// 到点后音量慢慢降下去再暂停，比突然掐断舒服
   void startSleepTimer(Duration total) {
     _sleepTimer?.cancel();
+    _stopAfterCurrent = false;
     var left = total;
     _sleepRemaining = left;
     notifyListeners();
@@ -498,6 +516,15 @@ class PlayerEngine extends ChangeNotifier {
     if (_handlingCompletion) return;
     _handlingCompletion = true;
     try {
+      // 「播完这首就停」优先于一切循环模式：单曲循环、列表循环都得让路，
+      // 不然勾了它还在那儿一首接一首，这个勾就等于没勾。
+      if (_stopAfterCurrent) {
+        _stopAfterCurrent = false;
+        await _fadeOutAndPause();
+        await player.seek(Duration.zero);
+        notifyListeners();
+        return;
+      }
       if (repeatMode == PlayRepeatMode.one) {
         await player.seek(Duration.zero);
         unawaited(player.play());

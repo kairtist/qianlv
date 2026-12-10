@@ -68,11 +68,13 @@ jobs:
           VERSION=$(sed -n 's/^version: *//p' pubspec.yaml | cut -d+ -f1)
           TAG="v$VERSION"
           APK=build/app/outputs/flutter-apk/app-release.apk
+          NAME="qianlv-$TAG.apk"
+          cp "$APK" "$NAME"
           echo "版本 $VERSION，标签 $TAG"
           if gh release view "$TAG" > /dev/null 2>&1; then
-            gh release upload "$TAG" "$APK" --clobber
+            gh release upload "$TAG" "$NAME" --clobber
           else
-            gh release create "$TAG" "$APK" \
+            gh release create "$TAG" "$NAME" \
               --title "千律 $VERSION" \
               --notes-file RELEASE_NOTES.md
           fi

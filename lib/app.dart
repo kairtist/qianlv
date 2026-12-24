@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'api/bili_api.dart';
 import 'app_info.dart';
 import 'audio/player_engine.dart';
+import 'data/announce_store.dart';
 import 'data/app_settings.dart';
 import 'data/audition_store.dart';
 import 'data/auth_store.dart';
@@ -28,6 +29,7 @@ class AppScope extends InheritedWidget {
   final LibraryStore library;
   final PlaylistStore playlists;
   final AuditionStore audition;
+  final AnnounceStore announce;
   final AppSettings settings;
   final AuthStore auth;
   final DownloadManager downloads;
@@ -41,6 +43,7 @@ class AppScope extends InheritedWidget {
     required this.library,
     required this.playlists,
     required this.audition,
+    required this.announce,
     required this.settings,
     required this.auth,
     required this.downloads,
@@ -65,6 +68,7 @@ class BiliEchoApp extends StatefulWidget {
   final LibraryStore library;
   final PlaylistStore playlists;
   final AuditionStore audition;
+  final AnnounceStore announce;
   final AppSettings settings;
   final AuthStore auth;
   final DownloadManager downloads;
@@ -78,6 +82,7 @@ class BiliEchoApp extends StatefulWidget {
     required this.library,
     required this.playlists,
     required this.audition,
+    required this.announce,
     required this.settings,
     required this.auth,
     required this.downloads,
@@ -126,6 +131,7 @@ class _BiliEchoAppState extends State<BiliEchoApp> with WidgetsBindingObserver {
           library: widget.library,
           playlists: widget.playlists,
           audition: widget.audition,
+          announce: widget.announce,
           settings: widget.settings,
           auth: widget.auth,
           downloads: widget.downloads,

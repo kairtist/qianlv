@@ -270,6 +270,76 @@ class AppSettings extends ChangeNotifier {
     notifyListeners();
   }
 
+  // ---------- 求 star ----------
+
+  /// 首次打开的时间。null 表示还没记过（第一次启动）。
+  DateTime? get firstOpenAt {
+    final ms = (_box.get('firstOpenAt') as num?)?.toInt() ?? 0;
+    return ms <= 0 ? null : DateTime.fromMillisecondsSinceEpoch(ms);
+  }
+
+  int get openCount => (_box.get('openCount') as int?) ?? 0;
+
+  /// 每次启动记一笔。第一次启动顺手记下首次打开时间。
+  Future<void> recordAppOpen() async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    if ((_box.get('firstOpenAt') as num?) == null) {
+      await _box.put('firstOpenAt', now);
+    }
+    await _box.put('openCount', openCount + 1);
+  }
+
+  bool get starDone => _box.get('starDone') as bool? ?? false;
+
+  int get starRejectCount => (_box.get('starRejectCount') as int?) ?? 0;
+
+  DateTime? get starLastRejectAt {
+    final ms = (_box.get('starLastRejectAt') as num?)?.toInt() ?? 0;
+    return ms <= 0 ? null : DateTime.fromMillisecondsSinceEpoch(ms);
+  }
+
+  Future<void> acceptStar() async {
+    await _box.put('starDone', true);
+    notifyListeners();
+  }
+
+  Future<void> rejectStar() async {
+    await _box.put('starRejectCount', starRejectCount + 1);
+    await _box.put(
+      'starLastRejectAt',
+      DateTime.now().millisecondsSinceEpoch,
+    );
+    notifyListeners();
+  }
+
+  // ---------- 公告 ----------
+
+  /// 上一次成功拉到的公告原文（JSON）。拉不到时先用它顶着。
+  String? get announceRaw => _box.get('announceRaw') as String?;
+
+  Future<void> saveAnnounceRaw(String raw) async {
+    await _box.put('announceRaw', raw);
+    notifyListeners();
+  }
+
+  /// 已经关掉过的公告 id，别反复出现。
+  List<String> get announceDismissed {
+    final raw = _box.get('announceDismissed');
+    if (raw is! List) return <String>[];
+    return raw.map((e) => '$e').toList();
+  }
+
+  Future<void> dismissAnnounce(String id) async {
+    final list = announceDismissed;
+    if (list.contains(id)) return;
+    list.add(id);
+    if (list.length > 20) {
+      list.removeRange(0, list.length - 20);
+    }
+    await _box.put('announceDismissed', list);
+    notifyListeners();
+  }
+
   // ---------- 更新检查 ----------
 
   /// 是否允许启动时自动查新版。关掉之后只有手动点才联网

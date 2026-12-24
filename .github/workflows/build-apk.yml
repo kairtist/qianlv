@@ -3,6 +3,12 @@ name: Build APK
 on:
   push:
     branches: [main, master]
+    # 改公告、说明这类文件不需要重新打包；不然改一个字就触发一次构建，
+    # 还会把同一个版本号的附件再传一遍。
+    paths-ignore:
+      - 'announce.json'
+      - 'README.md'
+      - 'RELEASE_NOTES.md'
   workflow_dispatch:
 
 # GITHUB_TOKEN 默认只读，发 Release 要显式给写权限

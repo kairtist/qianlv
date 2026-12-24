@@ -7,6 +7,7 @@ import 'api/bili_api.dart';
 import 'app.dart';
 import 'audio/audio_handler.dart';
 import 'audio/player_engine.dart';
+import 'data/announce_store.dart';
 import 'data/app_settings.dart';
 import 'data/audition_store.dart';
 import 'data/auth_store.dart';
@@ -16,6 +17,7 @@ import 'data/playlist_store.dart';
 import 'data/update_checker.dart';
 import 'data/update_downloader.dart';
 import 'utils/update_notification.dart';
+import 'widgets/star_prompt.dart';
 import 'widgets/update_prompt.dart';
 import 'widgets/update_sheet.dart';
 
@@ -41,6 +43,7 @@ Future<void> main() async {
 
   final settings = AppSettings();
   await settings.init();
+  await settings.recordAppOpen();
 
   final auth = AuthStore();
   await auth.init();
@@ -56,6 +59,7 @@ Future<void> main() async {
   await downloads.init();
   downloads.maxConcurrent = settings.concurrency;
 
+  final announce = AnnounceStore(settings);
   final updates = UpdateChecker(settings);
   final updateDownloader = UpdateDownloader(settings);
 
@@ -158,6 +162,7 @@ Future<void> main() async {
       library: library,
       playlists: playlists,
       audition: audition,
+      announce: announce,
       settings: settings,
       auth: auth,
       downloads: downloads,
@@ -183,8 +188,20 @@ Future<void> main() async {
       // 上一版下载的安装包已经装上了，顺手删掉，别每次更新都留 20MB 垃圾
       unawaited(updateDownloader.purgeInstalled());
 
+      // 公告和更新检查各走各的：一个挂了不影响另一个
+      unawaited(announce.refresh());
+
       await updates.checkOnLaunch();
-      await _maybePromptUpdate(updates, updateDownloader, settings);
+      final promptedUpdate =
+          await _maybePromptUpdate(updates, updateDownloader, settings);
+      // 更新提示刚弹过就先不弹求 star 的，一天里别叠两个窗
+      if (!promptedUpdate && shouldPromptStar(settings)) {
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+        final ctx = appNavigatorKey.currentContext;
+        if (ctx != null && ctx.mounted) {
+          await showStarPrompt(ctx, settings);
+        }
+      }
     }),
   );
 }
@@ -193,16 +210,16 @@ Future<void> main() async {
 ///
 /// 只有「真查到新版且没被忽略」才会弹；网络不通就静默过去，
 /// 绝不能因为查不到更新卡在启动流程上。
-Future<void> _maybePromptUpdate(
+Future<bool> _maybePromptUpdate(
   UpdateChecker updates,
   UpdateDownloader downloader,
   AppSettings settings,
 ) async {
-  if (_updatePrompted) return;
-  if (!updates.shouldPrompt) return;
+  if (_updatePrompted) return false;
+  if (!updates.shouldPrompt) return false;
 
   final ctx = appNavigatorKey.currentContext;
-  if (ctx == null) return;
+  if (ctx == null) return false;
 
   _updatePrompted = true;
   final choice = await showUpdatePrompt(ctx, checker: updates);
@@ -210,12 +227,13 @@ Future<void> _maybePromptUpdate(
   if (choice == UpdateChoice.ignore) {
     final latest = updates.latest;
     if (latest != null) await settings.ignoreVersion(latest);
-    return;
+    return true;
   }
 
   if (choice == UpdateChoice.download) {
     _openUpdatePanel(updates, downloader);
   }
+  return true;
 }
 
 /// 打开下载面板。已经开着就不再叠一层。

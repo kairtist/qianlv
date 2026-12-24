@@ -8,6 +8,7 @@ import '../models/track.dart';
 import '../theme.dart';
 import '../utils/exporter.dart';
 import '../utils/format.dart';
+import '../widgets/announce_banner.dart';
 import '../widgets/gradient_button.dart';
 import '../widgets/mini_player.dart';
 import '../widgets/playlist_picker.dart';
@@ -117,6 +118,7 @@ class _HomePageState extends State<HomePage> {
         // 试听列表也得听：不然搜完点一首，切到「试听列表」还是空的，
         // 因为没人在它变化时重建这一页。
         scope.audition,
+        scope.announce,
         scope.player,
         scope.downloads,
         scope.playlists,
@@ -249,6 +251,14 @@ class _HomePageState extends State<HomePage> {
           SliverToBoxAdapter(child: _selectionHeader(scope))
         else
           SliverToBoxAdapter(child: _subtitleRow(scope, tracks.length)),
+        // 远程公告条：只在这页显示，关掉后记 id 不再出现
+        if (!_selecting && scope.announce.current != null)
+          SliverToBoxAdapter(
+            child: AnnounceBanner(
+              announce: scope.announce.current!,
+              onDismiss: scope.announce.dismiss,
+            ),
+          ),
         if (_cachedOnly && !_selecting)
           SliverToBoxAdapter(child: _cachedChip(tracks.length)),
         if (tracks.isEmpty)
